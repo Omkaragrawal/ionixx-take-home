@@ -11,6 +11,5 @@
   "plugins": [],
   "endOfLine": "auto",
   "experimentalTernaries": true,
-  "filepath": "./src",
   "objectWrap": "collapse"
 }

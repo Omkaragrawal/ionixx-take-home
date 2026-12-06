@@ -14,17 +14,18 @@
 	"license": "Unlicense",
 	"author": "OMKAR AGRAWAL <omkaragrawal.dev>",
 	"type": "module",
-	"main": "index.ts",
-	"workspaces": [
-		"src/*"
-	],
 	"scripts": {
 		"commit": "git-cz",
+		"dev": "tsx watch src/index.ts",
 		"format": "prettier --write .",
 		"prepare": "node .husky/install.mjs",
 		"release": "standard-version",
+		"start": "tsx src/index.ts",
 		"test": "echo \"Error: no test specified\" && exit 1",
-		"typecheck": "tsc --noEmit && tsc --noEmit -p scripts/tsconfig.json"
+		"typecheck": "tsc --noEmit"
+	},
+	"allowScripts": {
+		"esbuild@0.28.2": true
 	},
 	"config": {
 		"commitizen": {
@@ -32,7 +33,9 @@
 		}
 	},
 	"dependencies": {
-		"express": "^5.3.0"
+		"cors": "^2.8.6",
+		"express": "^5.3.0",
+		"morgan": "^1.12.1"
 	},
 	"devDependencies": {
 		"@commitlint/cli": "^21.3.0",
@@ -51,7 +54,6 @@
 		"globals": "^17.15.0",
 		"husky": "^9.1.7",
 		"lint-staged": "^17.7.0",
-		"pino-pretty": "^13.2.0",
 		"prettier": "^3.10.2",
 		"sort-package-json": "^4.1.0",
 		"standard-version": "^9.5.0",
