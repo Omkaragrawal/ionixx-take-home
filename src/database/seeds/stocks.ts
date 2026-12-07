@@ -11,6 +11,7 @@ export async function seed(knex: Knex): Promise<void> {
 			nse_symbol: 'AAPL',
 			bse_symbol: 'AAPL',
 			isin: 'US0378331005',
+			last_ticker_at: new Date(),
 		},
 		{
 			company_name: 'Tesla, Inc.',
@@ -20,6 +21,7 @@ export async function seed(knex: Knex): Promise<void> {
 			nse_symbol: 'TSLA',
 			bse_symbol: 'TSLA',
 			isin: 'US88160R1014',
+			last_ticker_at: new Date(),
 		},
 	]);
 }
