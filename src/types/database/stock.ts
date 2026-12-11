@@ -1,31 +1,29 @@
-// Row shape of the `stocks` table (see the create_stocks migration).
-// Types follow the Postgres runtime representation; better-sqlite3 returns the
-// timestamps as strings and is_active as 0 | 1 — narrow at the edges if needed.
 export type Stock = {
 	id: number;
 	company_name: string;
 	ticker: string;
 	price: number;
-	created_at: Date;
-	updated_at: Date;
-	last_ticker_at: Date | null;
-	is_active: boolean;
+	created_at: Date | number | string;
+	updated_at: Date | number | string;
+	last_ticker_at: Date | number | string;
+	is_active: boolean | number;
 	nse_symbol: string | null;
 	bse_symbol: string | null;
 	instrument_id: string | null;
 	fincode: string | null;
-	isin: string | null;
+	isin: string;
+	created_by_user_id: string | null;
 };
 
-// Insert shape: id (serial) and the auto-defaulted timestamps are excluded.
-// company_name, ticker and price are required; the rest are optional.
-export type StockInsert = Pick<Stock, 'company_name' | 'ticker' | 'price'> &
+export type StockInsert = Pick<Stock, 'company_name' | 'ticker' | 'isin'> &
 	Partial<
 		Omit<
 			Stock,
-			'id' | 'created_at' | 'updated_at' | 'company_name' | 'ticker' | 'price'
+			'id' | 'created_at' | 'updated_at' | 'company_name' | 'ticker' | 'isin'
 		>
-	>;
+	> & { last_ticker_at?: Date };
 
-// Update shape: every column optional; id and created_at are immutable.
-export type StockUpdate = Partial<Omit<Stock, 'id' | 'created_at'>>;
+export type StockUpdate = Partial<Omit<Stock, 'id' | 'created_at'>> & {
+	updated_at?: Date;
+	last_ticker_at?: Date;
+};

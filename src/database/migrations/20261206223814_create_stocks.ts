@@ -4,8 +4,8 @@ export async function up(knex: Knex): Promise<void> {
 	await knex.schema.createTable('stocks', (table) => {
 		table.increments('id').primary();
 		table.text('company_name').notNullable();
-		table.string('ticker', 20).notNullable();
-		table.decimal('price', null).notNullable();
+		table.string('ticker', 50).notNullable().index();
+		table.decimal('price', 17, 4).notNullable().defaultTo(100);
 		table.timestamps(true, true);
 		table
 			.timestamp('last_ticker_at', { useTz: true })
@@ -15,14 +15,12 @@ export async function up(knex: Knex): Promise<void> {
 		table.string('nse_symbol', 50).nullable();
 		table.string('bse_symbol', 50).nullable();
 		table.string('instrument_id', 50).nullable();
-		table.string('fincode', 50).nullable();
-		table.string('isin', 50).notNullable();
-
-		table.index('isin');
-		table.index('ticker');
-		table.index('fincode', undefined, {
-			predicate: knex.whereNotNull('fincode'),
-		});
+		table
+			.string('fincode', 50)
+			.nullable()
+			.index(undefined, { predicate: knex.whereNotNull('fincode') });
+		table.string('isin', 50).notNullable().unique();
+		table.string('created_by_user_id', 10).nullable();
 	});
 }
 
