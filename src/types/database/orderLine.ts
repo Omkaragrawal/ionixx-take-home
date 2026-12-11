@@ -1,9 +1,6 @@
 import type { Side } from 'types/schemas/order';
 
-// Row shape of the `order_lines` table (see the create_order_lines migration).
-// Timestamps vary by driver: pg returns Date, better-sqlite3 returns epoch
-// milliseconds, and a string is possible. order_id is a bigint end to end; the
-// remaining numerics read back as numbers.
+// An order_lines row. Timestamps differ by driver (pg: Date, SQLite: epoch ms).
 export type OrderLine = {
 	id: number;
 	order_id: bigint;
@@ -21,8 +18,10 @@ export type OrderLine = {
 	created_at: Date | number | string;
 };
 
-// Insert shape: id is auto-assigned. Decimal fields are written as BigNumber
-// strings, order_id as a bigint, and both timestamps as Date objects.
+// An order_lines row joined with its stock's isin and ticker.
+export type StoredOrderLine = OrderLine & { isin: string; ticker: string };
+
+// Insert shape: decimals as strings, order_id as bigint, timestamps as Date.
 export type OrderLineInsert = {
 	order_id: bigint;
 	user_id: string;
