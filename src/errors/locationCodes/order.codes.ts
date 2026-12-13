@@ -1,22 +1,27 @@
-// Location codes: controllers ORnn, services 10nn, stock repo 50nn, order-line repo 51nn.
+// Location codes: controllers ORnn, services 10nn, stock repo 50nn,
+// order-line repo 51nn, order repo 52nn.
 
 export const orderControllerCodes = {
-	createOrder: 'OR01',
-	listOrders: 'OR02',
-	getOrder: 'OR03',
+	'order.createOrder': 'OR01',
+	'order.listOrders': 'OR02',
+	'order.getOrder': 'OR03',
 } as const;
 
 export const orderServiceCodes = {
-	placeOrder: '1001',
-	listOrders: '1002',
-	getOrder: '1003',
+	'order.placeOrder': '1001',
+	'order.listOrders': '1002',
+	'order.getOrder': '1003',
 } as const;
 
 export const orderRepositoryCodes = {
-	stockInsertMissing: '5001',
-	stockFindByIsins: '5002',
-	orderLineInsertMany: '5101',
-	orderLineFindOrderIds: '5102',
-	orderLineFindByOrderIds: '5103',
-	orderLineInsert: '5104',
+	'stock.insertMissing': '5001',
+	'stock.findByIsins': '5002',
+	'orderLine.insertMany': '5101',
+	'orderLine.findByOrderIds': '5103',
+	'orderLine.insert': '5104',
+	'orderLine.findById': '5105',
+	'order.insert': '5201',
+	'order.findByUser': '5202',
+	'order.findById': '5203',
+	'order.insertMany': '5204',
 } as const;

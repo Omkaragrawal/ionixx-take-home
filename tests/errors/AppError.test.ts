@@ -14,9 +14,12 @@ describe('AppError', () => {
 
 	it('T6-02 fills each layer once and never overwrites an inner layer', () => {
 		const err = new AppError(ErrorCodes.ORDER_NOT_FOUND);
-		err.addContext({ repository: 'stockFindByIsins' });
-		err.addContext({ service: 'getOrder', repository: 'orderLineInsertMany' });
-		err.addContext({ controller: 'getOrder' });
+		err.addContext({ repository: 'stock.findByIsins' });
+		err.addContext({
+			service: 'order.getOrder',
+			repository: 'orderLine.insertMany',
+		});
+		err.addContext({ controller: 'order.getOrder' });
 		expect(err.code).toBe('OS-OR03-1003-5002-005');
 	});
 
@@ -133,13 +136,13 @@ describe('AppError', () => {
 
 	it('T6-17 keeps a set controller and service while filling the repository', () => {
 		const err = new AppError(ErrorCodes.INTERNAL).addContext({
-			controller: 'createOrder',
-			service: 'placeOrder',
+			controller: 'order.createOrder',
+			service: 'order.placeOrder',
 		});
 		err.addContext({
-			controller: 'listOrders',
-			service: 'listOrders',
-			repository: 'orderLineInsertMany',
+			controller: 'order.listOrders',
+			service: 'order.listOrders',
+			repository: 'orderLine.insertMany',
 		});
 		expect(err.code).toBe('OS-OR01-1001-5101-000');
 	});

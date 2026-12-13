@@ -1,5 +1,5 @@
 export type Stock = {
-	id: number;
+	id: bigint;
 	company_name: string;
 	ticker: string;
 	price: number;
@@ -21,7 +21,7 @@ export type StockInsert = Pick<Stock, 'company_name' | 'ticker' | 'isin'> &
 			Stock,
 			'id' | 'created_at' | 'updated_at' | 'company_name' | 'ticker' | 'isin'
 		>
-	> & { last_ticker_at?: Date };
+	> & { id: bigint; last_ticker_at?: Date };
 
 export type StockUpdate = Partial<Omit<Stock, 'id' | 'created_at'>> & {
 	updated_at?: Date;

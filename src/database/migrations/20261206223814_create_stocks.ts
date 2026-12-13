@@ -2,7 +2,7 @@ import type { Knex } from 'knex';
 
 export async function up(knex: Knex): Promise<void> {
 	await knex.schema.createTable('stocks', (table) => {
-		table.increments('id').primary();
+		table.bigInteger('id').notNullable().primary();
 		table.text('company_name').notNullable();
 		table.string('ticker', 50).notNullable().index();
 		table.decimal('price', 17, 4).notNullable().defaultTo(100);

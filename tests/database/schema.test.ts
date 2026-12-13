@@ -14,7 +14,10 @@ import {
 import config, { parseInt8 } from 'database/config';
 import { db } from 'database/index';
 import { up as createStocks } from 'database/migrations/20261206223814_create_stocks';
+import { up as createOrders } from 'database/migrations/20261207110000_create_orders';
 import { up as createOrderLines } from 'database/migrations/20261207120000_create_order_lines';
+import { createId } from 'tools/id';
+import type { OrderInsert } from 'types/database/order';
 import type { OrderLineInsert } from 'types/database/orderLine';
 import type { StockInsert, StockUpdate } from 'types/database/stock';
 import { TableName } from 'types/enums/tableName';
@@ -127,6 +130,7 @@ describe('database config (no connection)', () => {
 
 	it('rejects non-Date timestamps on the write types (compile-time)', () => {
 		const insertNumber: StockInsert = {
+			id: createId(),
 			company_name: 'A',
 			ticker: 'A',
 			isin: 'A',
@@ -134,6 +138,7 @@ describe('database config (no connection)', () => {
 			last_ticker_at: 0,
 		};
 		const insertNull: StockInsert = {
+			id: createId(),
 			company_name: 'A',
 			ticker: 'A',
 			isin: 'A',
@@ -151,7 +156,9 @@ describe('database config (no connection)', () => {
 });
 
 describe('postgres migration DDL (no connection)', () => {
-	it('T5-27 declares wide decimal columns and an unchecked varchar(10) side on Postgres', async () => {
+	const collectDdl = async (): Promise<
+		(table: string) => string | undefined
+	> => {
 		const pgKnex = knex({ client: 'pg' });
 		const client = pgKnex.client as unknown as {
 			acquireConnection: () => Promise<unknown>;
@@ -172,6 +179,7 @@ describe('postgres migration DDL (no connection)', () => {
 		];
 		try {
 			await createStocks(pgKnex);
+			await createOrders(pgKnex);
 			await createOrderLines(pgKnex);
 		} finally {
 			for (const spy of spies) {
@@ -179,20 +187,56 @@ describe('postgres migration DDL (no connection)', () => {
 			}
 			await pgKnex.destroy();
 		}
-		const ddl = (table: string): string | undefined =>
+		return (table) =>
 			collected.find((sql) => sql.startsWith(`create table "${table}"`));
+	};
+
+	it('T5-27 declares wide decimal columns and an unchecked varchar(10) side on Postgres', async () => {
+		const ddl = await collectDdl();
 		expect(ddl(TableName.STOCKS)).toContain('"price" decimal(17, 4)');
 		expect(ddl(TableName.ORDER_LINES)).toContain('"price" decimal(17, 4)');
 		expect(ddl(TableName.ORDER_LINES)).toContain(
 			'"target_amount" decimal(21, 8)',
 		);
 		expect(ddl(TableName.ORDER_LINES)).toContain('"amount" decimal(26, 12)');
-		expect(ddl(TableName.ORDER_LINES)).toContain('"side" varchar(10)');
+		expect(ddl(TableName.ORDERS)).toContain('"side" varchar(10)');
+		expect(ddl(TableName.ORDERS)).toContain('"amount" decimal(15, 2)');
+		expect(ddl(TableName.ORDERS)).not.toMatch(/check/i);
 		expect(ddl(TableName.ORDER_LINES)).not.toMatch(/check/i);
+	});
+
+	it('T7-16 gives all three tables bigint primary keys and slims order_lines on Postgres', async () => {
+		const ddl = await collectDdl();
+		const stocks = ddl(TableName.STOCKS) ?? '';
+		const orders = ddl(TableName.ORDERS) ?? '';
+		const orderLines = ddl(TableName.ORDER_LINES) ?? '';
+		expect(stocks).toContain('"id" bigint not null');
+		expect(stocks).toContain('primary key ("id")');
+		expect(orders).toContain('"id" bigint not null');
+		expect(orders).toContain('"amount" decimal(15, 2)');
+		expect(orders).toContain('"side" varchar(10)');
+		expect(orders).not.toMatch(/check/i);
+		expect(orderLines).toContain('"id" bigint not null');
+		expect(orderLines).toContain('"order_id" bigint not null');
+		expect(orderLines).toContain('"stock_id" bigint not null');
+		expect(orderLines).not.toContain('"side"');
+		expect(orderLines).not.toContain('"order_amount"');
+		expect(orderLines).not.toContain('"quantity_precision"');
+		expect(orderLines).not.toContain('"execute_at"');
+		for (const ddl of [stocks, orders, orderLines]) {
+			expect(ddl).toContain(
+				'"created_at" timestamptz not null default CURRENT_TIMESTAMP',
+			);
+			expect(ddl).toContain(
+				'"updated_at" timestamptz not null default CURRENT_TIMESTAMP',
+			);
+		}
 	});
 });
 
-describe('schema, seed and order lines (in-memory sqlite)', () => {
+describe('schema, seed and tables (in-memory sqlite)', () => {
+	const ts = DateTime.fromISO('2026-12-07T10:00:00.000Z').toJSDate();
+
 	beforeAll(async () => {
 		await db.migrate.latest();
 		await db.seed.run();
@@ -202,40 +246,50 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 		await db.destroy();
 	});
 
-	// Each test starts from a freshly seeded database: tests insert overlapping
-	// ISINs and order lines, so state must not leak between them.
+	// Each test starts from a freshly seeded database. Delete children before
+	// parents: order_lines references orders and stocks, orders references nothing.
 	beforeEach(async () => {
 		await db(TableName.ORDER_LINES).del();
+		await db(TableName.ORDERS).del();
 		await db(TableName.STOCKS).del();
 		await db.seed.run();
 	});
 
-	const stockId = async (isin: string): Promise<number> => {
-		const row = await db(TableName.STOCKS).where('isin', isin).first();
-		if (!row) {
+	const stockIdOf = async (isin: string): Promise<bigint> => {
+		const rows = await db(TableName.STOCKS)
+			.where('isin', isin)
+			.select<{ id_text: string }[]>(db.raw('CAST(id AS TEXT) as id_text'));
+		const row = rows.at(0);
+		if (row === undefined) {
 			throw new Error(`seeded stock ${isin} not found`);
 		}
-		return row.id;
+		return BigInt(row.id_text);
 	};
 
-	const makeValidLine = (id: number, ts: Date): OrderLineInsert => ({
-		order_id: BigInt('179670150012300001'),
-		user_id: '42',
-		stock_id: id,
-		side: 'BUY',
-		order_amount: '1000.00',
-		quantity_precision: 2,
-		weight: '33.3270',
-		price: '100.00',
-		target_amount: '333.270000',
-		quantity: '3.33270000',
-		amount: '333.2700000000',
-		execute_at: ts,
-		created_at: ts,
-	});
+	const insertOrder = async (
+		id: bigint,
+		overrides: Partial<OrderInsert> = {},
+	): Promise<void> => {
+		await db(TableName.ORDERS).insert({
+			id,
+			user_id: '42',
+			side: 'BUY',
+			amount: '1000.00',
+			quantity_precision: 2,
+			execute_at: ts,
+			created_at: ts,
+			...overrides,
+		});
+	};
 
 	const insertStock = async (row: Record<string, unknown>): Promise<void> => {
 		await db(TableName.STOCKS).insert(row as StockInsert);
+	};
+
+	const insertOrderRow = async (
+		row: Record<string, unknown>,
+	): Promise<void> => {
+		await db(TableName.ORDERS).insert(row as OrderInsert);
 	};
 
 	const insertOrderLine = async (
@@ -291,7 +345,12 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 
 	it('T5-03 rejects a duplicate isin', async () => {
 		const err = await rejectionOf(
-			insertStock({ isin: 'US0378331005', ticker: 'X', company_name: 'X' }),
+			insertStock({
+				id: createId(),
+				isin: 'US0378331005',
+				ticker: 'X',
+				company_name: 'X',
+			}),
 		);
 		expect(err.code).toBe('SQLITE_CONSTRAINT_UNIQUE');
 		expect(err.message).toContain(
@@ -304,7 +363,8 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 	});
 
 	it('T5-10 defaults a stock price to 100', async () => {
-		await db(TableName.STOCKS).insert({
+		await insertStock({
+			id: createId(),
 			isin: 'INE002A01018',
 			ticker: 'RELIANCE',
 			company_name: 'Reliance Industries',
@@ -316,7 +376,8 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 	});
 
 	it('T5-11 stores a provided price instead of the default', async () => {
-		await db(TableName.STOCKS).insert({
+		await insertStock({
+			id: createId(),
 			isin: 'INE002A01018',
 			ticker: 'RELIANCE',
 			company_name: 'Reliance Industries',
@@ -330,7 +391,8 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 
 	it('T5-12 stores a 50-char ticker and the creating user id', async () => {
 		const long = 'X'.repeat(50);
-		await db(TableName.STOCKS).insert({
+		await insertStock({
+			id: createId(),
 			isin: long,
 			ticker: long,
 			company_name: 'Fifty Characters',
@@ -356,6 +418,7 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 	it('T5-13 ignores an onConflict insert for an existing isin', async () => {
 		await db(TableName.STOCKS)
 			.insert({
+				id: createId(),
 				isin: 'US0378331005',
 				ticker: 'DUP',
 				company_name: 'Dup',
@@ -375,7 +438,8 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 		await db(TableName.STOCKS)
 			.where('isin', 'US0378331005')
 			.update({ price: 250 });
-		await db(TableName.STOCKS).insert({
+		await insertStock({
+			id: createId(),
 			isin: 'INE002A01018',
 			ticker: 'RELIANCE',
 			company_name: 'Reliance Industries',
@@ -395,6 +459,7 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 	it('T5-15 rejects an explicit null price', async () => {
 		const err = await rejectionOf(
 			insertStock({
+				id: createId(),
 				isin: 'INE002A01018',
 				ticker: 'RELIANCE',
 				company_name: 'Reliance',
@@ -407,151 +472,195 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 		);
 	});
 
-	it('T5-16 stores a full BUY order line with matching timestamps', async () => {
-		const id = await stockId('US0378331005');
-		const ts = DateTime.fromISO('2026-12-07T10:00:00.000Z').toJSDate();
-		const inserted = await db(TableName.ORDER_LINES).insert(
-			makeValidLine(id, ts),
-		);
-		expect(inserted).toHaveLength(1);
-		expect(typeof inserted[0]).toBe('number');
-		const row = await db(TableName.ORDER_LINES)
-			.where('id', inserted[0])
-			.first();
-		expect(row?.user_id).toBe('42');
-		expect(row?.side).toBe('BUY');
-		expect(row?.order_amount).toBe(1000);
-		expect(row?.quantity_precision).toBe(2);
-		expect(row?.weight).toBe(33.327);
-		expect(row?.price).toBe(100);
-		expect(row?.target_amount).toBe(333.27);
-		expect(row?.quantity).toBe(3.3327);
-		expect(row?.amount).toBe(333.27);
-		expect(row?.execute_at).toBe(1796637600000);
-		expect(row?.created_at).toBe(1796637600000);
+	it('T5-16 stores a full BUY order line and its order with matching timestamps', async () => {
+		const stockId = await stockIdOf('US0378331005');
+		const orderId = BigInt('179670150012300001');
+		await insertOrder(orderId, {
+			user_id: '42',
+			side: 'BUY',
+			amount: '1000.00',
+		});
+		const lineId = createId();
+		await insertOrderLine({
+			id: lineId,
+			order_id: orderId,
+			user_id: '42',
+			stock_id: stockId,
+			weight: '33.3270',
+			price: '100.0000',
+			target_amount: '333.27000000',
+			quantity: '3.33270000',
+			amount: '333.270000000000',
+		});
+		const line = await db(TableName.ORDER_LINES).where('id', lineId).first();
+		expect(line?.user_id).toBe('42');
+		expect(line?.weight).toBe(33.327);
+		expect(line?.price).toBe(100);
+		expect(line?.target_amount).toBe(333.27);
+		expect(line?.quantity).toBe(3.3327);
+		expect(line?.amount).toBe(333.27);
+		const order = await db(TableName.ORDERS).where('id', orderId).first();
+		expect(order?.user_id).toBe('42');
+		expect(order?.side).toBe('BUY');
+		expect(order?.amount).toBe(1000);
+		expect(order?.quantity_precision).toBe(2);
+		expect(order?.execute_at).toBe(1796637600000);
+		expect(order?.created_at).toBe(1796637600000);
 	});
 
 	it('T5-17 stores multiple SELL lines under one order id', async () => {
-		const aapl = await stockId('US0378331005');
-		const tsla = await stockId('US88160R1014');
-		const ts = DateTime.fromISO('2026-12-07T10:00:00.000Z').toJSDate();
+		const aapl = await stockIdOf('US0378331005');
+		const tsla = await stockIdOf('US88160R1014');
 		const orderId = BigInt('179670150012300002');
-		const base = makeValidLine(aapl, ts);
-		const first = await db(TableName.ORDER_LINES).insert({
-			...base,
+		await insertOrder(orderId, { user_id: '7', side: 'SELL' });
+		await insertOrderLine({
+			id: createId(),
 			order_id: orderId,
 			user_id: '7',
-			side: 'SELL',
 			stock_id: aapl,
+			weight: '50.0000',
+			price: '100.0000',
+			target_amount: '50.00000000',
+			quantity: '0.50000000',
+			amount: '50.000000000000',
 		});
-		const second = await db(TableName.ORDER_LINES).insert({
-			...base,
+		await insertOrderLine({
+			id: createId(),
 			order_id: orderId,
 			user_id: '7',
-			side: 'SELL',
 			stock_id: tsla,
+			weight: '50.0000',
+			price: '100.0000',
+			target_amount: '50.00000000',
+			quantity: '0.50000000',
+			amount: '50.000000000000',
 		});
-		expect(typeof first[0]).toBe('number');
-		expect(typeof second[0]).toBe('number');
-		expect(first[0]).not.toBe(second[0]);
-		const rows = await db(TableName.ORDER_LINES).where('order_id', orderId);
+		const rows = await db(TableName.ORDER_LINES)
+			.where('order_id', orderId)
+			.select<{ id_text: string; user_id: string }[]>(
+				'user_id',
+				db.raw('CAST(id AS TEXT) as id_text'),
+			);
 		expect(rows).toHaveLength(2);
-		expect(rows.every((r) => r.side === 'SELL' && r.user_id === '7')).toBe(
-			true,
-		);
+		const ids = rows.map((r) => BigInt(r.id_text));
+		expect(ids[0]).not.toBe(ids[1]);
+		expect(rows.every((r) => r.user_id === '7')).toBe(true);
 	});
 
-	it('T5-18 has the 14 expected columns and no market_open', async () => {
-		const columns = [
+	it('T5-18 has the 11 expected order_lines columns and no moved columns', async () => {
+		const present = [
 			'id',
 			'order_id',
 			'user_id',
 			'stock_id',
-			'side',
-			'order_amount',
-			'quantity_precision',
 			'weight',
 			'price',
 			'target_amount',
 			'quantity',
 			'amount',
-			'execute_at',
 			'created_at',
+			'updated_at',
 		];
-		for (const col of columns) {
+		for (const col of present) {
 			expect(await db.schema.hasColumn(TableName.ORDER_LINES, col)).toBe(true);
 		}
-		expect(
-			await db.schema.hasColumn(TableName.ORDER_LINES, 'market_open'),
-		).toBe(false);
+		const absent = [
+			'side',
+			'order_amount',
+			'quantity_precision',
+			'execute_at',
+			'market_open',
+		];
+		for (const col of absent) {
+			expect(await db.schema.hasColumn(TableName.ORDER_LINES, col)).toBe(false);
+		}
 	});
 
-	it('T5-19 creates the unique isin index and order_lines indexes', async () => {
+	it('T5-19 creates the unique isin index and the table indexes', async () => {
 		const stocksIdx = await indexesWithColumns(TableName.STOCKS);
 		expect(stocksIdx).toContainEqual({ unique: 1, columns: ['isin'] });
-		const orderLinesIdx = await indexesWithColumns(TableName.ORDER_LINES);
-		expect(orderLinesIdx).toContainEqual({
+		const ordersIdx = await indexesWithColumns(TableName.ORDERS);
+		expect(ordersIdx).toContainEqual({
 			unique: 0,
 			columns: ['user_id', 'created_at'],
 		});
+		const orderLinesIdx = await indexesWithColumns(TableName.ORDER_LINES);
 		expect(orderLinesIdx).toContainEqual({ unique: 0, columns: ['order_id'] });
+		expect(orderLinesIdx).toContainEqual({ unique: 0, columns: ['user_id'] });
 	});
 
 	it('T5-20 keeps small decimal fractions in quantity and amount', async () => {
-		const id = await stockId('US0378331005');
-		const ts = DateTime.fromISO('2026-12-07T10:00:00.000Z').toJSDate();
-		const inserted = await db(TableName.ORDER_LINES).insert({
-			...makeValidLine(id, ts),
+		const stockId = await stockIdOf('US0378331005');
+		const orderId = BigInt('179670150012300001');
+		await insertOrder(orderId);
+		const lineId = createId();
+		await insertOrderLine({
+			id: lineId,
+			order_id: orderId,
+			user_id: '42',
+			stock_id: stockId,
+			weight: '33.3270',
+			price: '100.0000',
+			target_amount: '333.27000000',
 			quantity: '0.12345678',
 			amount: '12.3456789012',
 		});
-		const row = await db(TableName.ORDER_LINES)
-			.where('id', inserted[0])
-			.first();
+		const row = await db(TableName.ORDER_LINES).where('id', lineId).first();
 		expect(row?.quantity).toBe(0.12345678);
 		expect(row?.amount).toBe(12.3456789012);
 	});
 
 	it('T5-21 accepts a side outside BUY and SELL because only code restricts it', async () => {
-		const id = await stockId('US0378331005');
-		const ts = DateTime.fromISO('2026-12-07T10:00:00.000Z').toJSDate();
-		const hold: OrderLineInsert = {
-			...makeValidLine(id, ts),
+		const orderId = BigInt('179670150012300001');
+		const hold: OrderInsert = {
+			id: orderId,
+			user_id: '42',
 			// @ts-expect-error side is typed Side ('BUY' | 'SELL'); the database does not restrict it
 			side: 'HOLD',
+			amount: '1000.00',
+			quantity_precision: 2,
+			execute_at: ts,
+			created_at: ts,
 		};
-		const inserted = await db(TableName.ORDER_LINES).insert(hold);
-		const row = await db(TableName.ORDER_LINES)
-			.where('id', inserted[0])
-			.first();
+		await db(TableName.ORDERS).insert(hold);
+		const row = await db(TableName.ORDERS).where('id', orderId).first();
 		expect(row?.side).toBe('HOLD');
 		const info = await db.raw<{ name: string; type: string }[]>(
-			`PRAGMA table_info('${TableName.ORDER_LINES}')`,
+			`PRAGMA table_info('${TableName.ORDERS}')`,
 		);
 		expect(info.find((c) => c.name === 'side')?.type).toBe('varchar(10)');
 	});
 
 	it('T5-22 rejects an order line missing any required column', async () => {
-		const id = await stockId('US0378331005');
-		const ts = DateTime.fromISO('2026-12-07T10:00:00.000Z').toJSDate();
-		const valid = makeValidLine(id, ts);
+		const stockId = await stockIdOf('US0378331005');
+		const orderId = BigInt('179670150012300001');
+		await insertOrder(orderId);
+		const valid = {
+			order_id: orderId,
+			user_id: '42',
+			stock_id: stockId,
+			weight: '33.3270',
+			price: '100.0000',
+			target_amount: '333.27000000',
+			quantity: '3.33270000',
+			amount: '333.270000000000',
+		};
 		const required = [
 			'order_id',
 			'user_id',
 			'stock_id',
-			'side',
-			'order_amount',
-			'quantity_precision',
 			'weight',
 			'price',
 			'target_amount',
 			'quantity',
 			'amount',
-			'execute_at',
-			'created_at',
 		];
 		for (const col of required) {
-			const broken: Record<string, unknown> = { ...valid, [col]: null };
+			const broken: Record<string, unknown> = {
+				...valid,
+				id: createId(),
+				[col]: null,
+			};
 			const err = await rejectionOf(insertOrderLine(broken));
 			expect(err.code).toBe('SQLITE_CONSTRAINT_NOTNULL');
 			expect(err.message).toContain(
@@ -561,11 +670,19 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 	});
 
 	it('T5-25 surfaces the real NOT NULL error for a bigint order id', async () => {
-		const id = await stockId('US0378331005');
-		const ts = DateTime.fromISO('2026-12-07T10:00:00.000Z').toJSDate();
+		const stockId = await stockIdOf('US0378331005');
+		const orderId = BigInt('179670150012300001');
+		await insertOrder(orderId);
 		const broken: Record<string, unknown> = {
-			...makeValidLine(id, ts),
+			id: createId(),
+			order_id: orderId,
 			user_id: null,
+			stock_id: stockId,
+			weight: '33.3270',
+			price: '100.0000',
+			target_amount: '333.27000000',
+			quantity: '3.33270000',
+			amount: '333.270000000000',
 		};
 		let caught: unknown;
 		try {
@@ -583,14 +700,231 @@ describe('schema, seed and order lines (in-memory sqlite)', () => {
 		expect(err.message).not.toContain('str.replace');
 	});
 
-	it('T5-23 rolls the migration back and forward cleanly', async () => {
+	it('T7-03 creates all three tables, orders before order_lines', async () => {
+		expect(await db.schema.hasTable(TableName.STOCKS)).toBe(true);
+		expect(await db.schema.hasTable(TableName.ORDERS)).toBe(true);
+		expect(await db.schema.hasTable(TableName.ORDER_LINES)).toBe(true);
+		const migrations = await db('knex_migrations')
+			.select<{ name: string }[]>('name')
+			.orderBy('id', 'asc');
+		expect(migrations.map((m) => m.name)).toEqual([
+			'20261206223814_create_stocks.ts',
+			'20261207110000_create_orders.ts',
+			'20261207120000_create_order_lines.ts',
+		]);
+	});
+
+	it('T7-04 rejects a stock, order or order line inserted without an id', async () => {
+		const stockId = await stockIdOf('US0378331005');
+		const orderId = BigInt('179670150012300001');
+		await insertOrder(orderId);
+
+		const stockErr = await rejectionOf(
+			insertStock({ isin: 'NOIDISIN001', ticker: 'X', company_name: 'X' }),
+		);
+		expect(stockErr.code).toBe('SQLITE_CONSTRAINT_NOTNULL');
+		expect(stockErr.message).toContain(
+			`NOT NULL constraint failed: ${TableName.STOCKS}.id`,
+		);
+
+		const orderErr = await rejectionOf(
+			insertOrderRow({
+				user_id: '42',
+				side: 'BUY',
+				amount: '100.00',
+				quantity_precision: 2,
+				execute_at: ts,
+				created_at: ts,
+			}),
+		);
+		expect(orderErr.code).toBe('SQLITE_CONSTRAINT_NOTNULL');
+		expect(orderErr.message).toContain(
+			`NOT NULL constraint failed: ${TableName.ORDERS}.id`,
+		);
+
+		const lineErr = await rejectionOf(
+			insertOrderLine({
+				order_id: orderId,
+				user_id: '42',
+				stock_id: stockId,
+				weight: '1.0000',
+				price: '1.0000',
+				target_amount: '1.00000000',
+				quantity: '1.00000000',
+				amount: '1.000000000000',
+			}),
+		);
+		expect(lineErr.code).toBe('SQLITE_CONSTRAINT_NOTNULL');
+		expect(lineErr.message).toContain(
+			`NOT NULL constraint failed: ${TableName.ORDER_LINES}.id`,
+		);
+	});
+
+	it('T7-05 gives both seeded stocks the fixed ids 1 and 2', async () => {
+		const rows = await db(TableName.STOCKS)
+			.select<{ isin: string; id_text: string }[]>(
+				'isin',
+				db.raw('CAST(id AS TEXT) as id_text'),
+			)
+			.orderBy('isin');
+		expect(rows).toHaveLength(2);
+		expect(rows.map((r) => r.isin)).toEqual(['US0378331005', 'US88160R1014']);
+		const ids = rows.map((r) => BigInt(r.id_text));
+		expect(ids[0]).toBe(BigInt(1));
+		expect(ids[1]).toBe(BigInt(2));
+	});
+
+	it('T7-06 keeps the same seeded ids on a second seed run', async () => {
+		const before = await db(TableName.STOCKS)
+			.select<{ isin: string; id_text: string }[]>(
+				'isin',
+				db.raw('CAST(id AS TEXT) as id_text'),
+			)
+			.orderBy('isin');
+		await db.seed.run();
+		const [{ n }] = await db(TableName.STOCKS).count({ n: '*' });
+		expect(Number(n)).toBe(2);
+		const after = await db(TableName.STOCKS)
+			.select<{ isin: string; id_text: string }[]>(
+				'isin',
+				db.raw('CAST(id AS TEXT) as id_text'),
+			)
+			.orderBy('isin');
+		expect(after).toEqual(before);
+	});
+
+	it('T7-07 blocks an order line whose order id does not exist', async () => {
+		const stockId = await stockIdOf('US0378331005');
+		const err = await rejectionOf(
+			insertOrderLine({
+				id: createId(),
+				order_id: BigInt('999999999999999999'),
+				user_id: '42',
+				stock_id: stockId,
+				weight: '1.0000',
+				price: '1.0000',
+				target_amount: '1.00000000',
+				quantity: '1.00000000',
+				amount: '1.000000000000',
+			}),
+		);
+		expect(err.code).toBe('SQLITE_CONSTRAINT_FOREIGNKEY');
+		expect(err.message).toContain('FOREIGN KEY constraint failed');
+	});
+
+	it('T7-15 gives orders exactly its 8 columns, its index and an unchecked side', async () => {
+		const present = [
+			'id',
+			'user_id',
+			'side',
+			'amount',
+			'quantity_precision',
+			'execute_at',
+			'created_at',
+			'updated_at',
+		];
+		for (const col of present) {
+			expect(await db.schema.hasColumn(TableName.ORDERS, col)).toBe(true);
+		}
+		for (const col of ['market_open', 'uninvested_remainder']) {
+			expect(await db.schema.hasColumn(TableName.ORDERS, col)).toBe(false);
+		}
+		const ordersIdx = await indexesWithColumns(TableName.ORDERS);
+		expect(ordersIdx).toContainEqual({
+			unique: 0,
+			columns: ['user_id', 'created_at'],
+		});
+		const info = await db.raw<{ name: string; type: string }[]>(
+			`PRAGMA table_info('${TableName.ORDERS}')`,
+		);
+		expect(info.find((c) => c.name === 'side')?.type).toBe('varchar(10)');
+		const holdId = createId();
+		await insertOrderRow({
+			id: holdId,
+			user_id: '42',
+			side: 'HOLD',
+			amount: '1.00',
+			quantity_precision: 2,
+			execute_at: ts,
+			created_at: ts,
+		});
+		const row = await db(TableName.ORDERS).where('id', holdId).first();
+		expect(row?.side).toBe('HOLD');
+	});
+
+	it('T7-17 rejects an order missing any required column', async () => {
+		const required = [
+			'id',
+			'user_id',
+			'side',
+			'amount',
+			'quantity_precision',
+			'execute_at',
+			'created_at',
+		];
+		for (const col of required) {
+			const broken: Record<string, unknown> = {
+				id: createId(),
+				user_id: '42',
+				side: 'BUY',
+				amount: '100.00',
+				quantity_precision: 2,
+				execute_at: ts,
+				created_at: ts,
+				[col]: null,
+			};
+			const err = await rejectionOf(insertOrderRow(broken));
+			expect(err.code).toBe('SQLITE_CONSTRAINT_NOTNULL');
+			expect(err.message).toContain(
+				`NOT NULL constraint failed: ${TableName.ORDERS}.${col}`,
+			);
+		}
+	});
+
+	it('T7-18 blocks an order line whose stock id does not exist', async () => {
+		const orderId = BigInt('179670150012300001');
+		await insertOrder(orderId);
+		const err = await rejectionOf(
+			insertOrderLine({
+				id: createId(),
+				order_id: orderId,
+				user_id: '42',
+				stock_id: BigInt('999999999999999999'),
+				weight: '1.0000',
+				price: '1.0000',
+				target_amount: '1.00000000',
+				quantity: '1.00000000',
+				amount: '1.000000000000',
+			}),
+		);
+		expect(err.code).toBe('SQLITE_CONSTRAINT_FOREIGNKEY');
+		expect(err.message).toContain('FOREIGN KEY constraint failed');
+	});
+
+	// Runs near the end: the rollback wipes the seeded rows.
+	it('T5-23 rolls the migrations back and forward cleanly', async () => {
 		await db.migrate.rollback();
 		expect(await db.schema.hasTable(TableName.ORDER_LINES)).toBe(false);
+		expect(await db.schema.hasTable(TableName.ORDERS)).toBe(false);
 		expect(await db.schema.hasTable(TableName.STOCKS)).toBe(false);
 		await db.migrate.latest();
-		expect(await db.schema.hasTable(TableName.ORDER_LINES)).toBe(true);
-		expect(await db.schema.hasTable(TableName.STOCKS)).toBe(true);
 		await db.seed.run();
+		expect(await db.schema.hasTable(TableName.ORDER_LINES)).toBe(true);
+		expect(await db.schema.hasTable(TableName.ORDERS)).toBe(true);
+		expect(await db.schema.hasTable(TableName.STOCKS)).toBe(true);
+		expect(await db(TableName.STOCKS)).toHaveLength(2);
+	});
+
+	it('T7-19 rolls all three tables back and restores them', async () => {
+		await db.migrate.rollback();
+		expect(await db.schema.hasTable(TableName.ORDER_LINES)).toBe(false);
+		expect(await db.schema.hasTable(TableName.ORDERS)).toBe(false);
+		expect(await db.schema.hasTable(TableName.STOCKS)).toBe(false);
+		await db.migrate.latest();
+		await db.seed.run();
+		expect(await db.schema.hasTable(TableName.STOCKS)).toBe(true);
+		expect(await db.schema.hasTable(TableName.ORDERS)).toBe(true);
+		expect(await db.schema.hasTable(TableName.ORDER_LINES)).toBe(true);
 		expect(await db(TableName.STOCKS)).toHaveLength(2);
 	});
 });
