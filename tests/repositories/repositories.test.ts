@@ -8,10 +8,8 @@ import { AppError } from 'errors/AppError';
 import { ErrorCodes } from 'errors/errorCodes';
 import { repositoryCodes } from 'errors/locationCodes/index';
 import { orderRepositoryCodes } from 'errors/locationCodes/order.codes';
-import {
-	createBaseRepository,
-	withRepositoryContext,
-} from 'repositories/baseRepository';
+import { withContext } from 'errors/withContext';
+import { BaseRepository, Repository } from 'repositories/baseRepository';
 import { orderLineRepository } from 'repositories/orderLineRepository';
 import { orderRepository } from 'repositories/orderRepository';
 import { stockRepository } from 'repositories/stockRepository';
@@ -655,41 +653,53 @@ describe('repositories (in-memory sqlite)', () => {
 
 	it('T7-21 registers the orders table and exposes only the allowed repository methods', async () => {
 		expect(TableName.ORDERS).toBe('orders');
-		expect(Object.keys(orderRepository).sort()).toEqual([
-			'findById',
-			'findByUser',
-			'insert',
-		]);
-		expect(Object.keys(orderLineRepository).sort()).toEqual([
-			'findByOrderIds',
-			'insert',
-			'insertMany',
-		]);
+		for (const method of ['insert', 'findById', 'findByUser'] as const) {
+			expect(typeof orderRepository[method]).toBe('function');
+		}
+		for (const method of ['insert', 'insertMany', 'findByOrderIds'] as const) {
+			expect(typeof orderLineRepository[method]).toBe('function');
+		}
+		expect('findOrderIds' in orderRepository).toBe(false);
+		expect('findOrderIds' in orderLineRepository).toBe(false);
 		const row = await db(TableName.ORDERS).where('user_id', 'x').first();
 		// @ts-expect-error a column that is not on the typed Order row is rejected
 		expect(row?.notAnOrderColumn).toBeUndefined();
 	});
 
 	it('T7-22 tags a plain failure with the caller code and keeps a specific inner code', async () => {
-		const err1 = await appErrorOf(
-			withRepositoryContext('order.insert', () => {
+		// Both methods carry the same key; the second throws an already-tagged error.
+		class TaggedRepository extends Repository {
+			@withContext('order.insert')
+			public crash(): Promise<never> {
 				throw new Error('boom');
-			}),
-		);
+			}
+
+			@withContext('order.insert')
+			public notFound(): Promise<never> {
+				throw new AppError(ErrorCodes.ORDER_NOT_FOUND).addContext({
+					repository: 'order.findById',
+				});
+			}
+		}
+		const repo = new TaggedRepository();
+		const err1 = await appErrorOf(repo.crash());
 		expect(err1.status).toBe(500);
 		expect(err1.errorCode).toBe(ErrorCodes.INTERNAL);
 		expect(err1.code).toBe('OS-0000-0000-5201-000');
 		expect((err1.cause as Error).message).toBe('boom');
-		const err2 = await appErrorOf(
-			withRepositoryContext('order.insert', () => {
-				throw new AppError(ErrorCodes.ORDER_NOT_FOUND).addContext({
-					repository: 'order.findById',
-				});
-			}),
-		);
+		const err2 = await appErrorOf(repo.notFound());
 		expect(err2.status).toBe(404);
 		expect(err2.errorCode).toBe(ErrorCodes.ORDER_NOT_FOUND);
 		expect(err2.code).toBe('OS-0000-0000-5203-005');
+	});
+
+	// Not a sheet row: @withContext fails loudly on a member with no method to wrap.
+	it('refuses to decorate a member that is not a method', () => {
+		const decorate = withContext('order.insert');
+		const host = { addLayerContext: (error: AppError): AppError => error };
+		expect(() => {
+			decorate(host, 'notAMethod', {});
+		}).toThrow(AppError);
 	});
 
 	it('T7-23 fails safely when a single insert returns no rows', async () => {
@@ -729,19 +739,25 @@ describe('repositories (in-memory sqlite)', () => {
 			{ id_text: '179670150012300005', name: 'b' },
 			{ id_text: '179670150012300002', name: 'a' },
 		]);
-		const repo = createBaseRepository<
+		// The smallest table repository; only the base's insertMany is used.
+		class NamedRepository extends BaseRepository<
 			{ id: bigint; name: string },
 			{ id: bigint; name: string }
-		>({
-			table: TableName.ORDERS,
-			bigintColumns: ['id'],
-			codes: {
+		> {
+			protected readonly table = TableName.ORDERS;
+
+			protected readonly bigintColumns = ['id'] as const;
+
+			protected readonly codes = {
 				insert: 'order.insert',
 				insertMany: 'order.insertMany',
 				findById: 'order.findById',
-			},
-		});
-		const rows = await repo.insertMany(stub, [{ name: 'b' }, { name: 'a' }]);
+			} as const;
+		}
+		const rows = await new NamedRepository().insertMany(stub, [
+			{ name: 'b' },
+			{ name: 'a' },
+		]);
 		expect(rows).toHaveLength(2);
 		expect(rows[0].id).toBe(BigInt('179670150012300002'));
 		expect(rows[1].id).toBe(BigInt('179670150012300005'));

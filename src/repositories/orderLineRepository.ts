@@ -1,9 +1,9 @@
 import type { Knex } from 'knex';
 
+import { withContext } from 'errors/withContext';
 import {
 	assignBigintColumns,
-	createBaseRepository,
-	withRepositoryContext,
+	BaseRepository,
 } from 'repositories/baseRepository';
 import type {
 	OrderLine,
@@ -12,23 +12,28 @@ import type {
 } from 'types/database/orderLine';
 import { TableName } from 'types/enums/tableName';
 
-const base = createBaseRepository<OrderLine, OrderLineInsert>({
-	table: TableName.ORDER_LINES,
-	bigintColumns: ['id', 'order_id', 'stock_id'],
-	codes: {
+// The order_lines table: the base's table methods plus lines by order.
+export class OrderLineRepository extends BaseRepository<
+	OrderLine,
+	OrderLineInsert
+> {
+	protected readonly table = TableName.ORDER_LINES;
+
+	protected readonly bigintColumns = ['id', 'order_id', 'stock_id'] as const;
+
+	protected readonly codes = {
 		insert: 'orderLine.insert',
 		insertMany: 'orderLine.insertMany',
 		findById: 'orderLine.findById',
-	},
-});
+	} as const;
 
-// A user's lines for these orders, with stock isin and ticker, in id order.
-const findByOrderIds = (
-	executor: Knex,
-	userId: string,
-	orderIds: bigint[],
-): Promise<StoredOrderLine[]> =>
-	withRepositoryContext('orderLine.findByOrderIds', async () => {
+	// A user's lines for these orders, with stock isin and ticker, in id order.
+	@withContext('orderLine.findByOrderIds')
+	public async findByOrderIds(
+		executor: Knex,
+		userId: string,
+		orderIds: bigint[],
+	): Promise<StoredOrderLine[]> {
 		if (orderIds.length === 0) {
 			return [];
 		}
@@ -56,10 +61,7 @@ const findByOrderIds = (
 		return rows.map((row) =>
 			assignBigintColumns<StoredOrderLine>(row, ['id', 'order_id', 'stock_id']),
 		);
-	});
+	}
+}
 
-export const orderLineRepository = {
-	insert: base.insert,
-	insertMany: base.insertMany,
-	findByOrderIds,
-};
+export const orderLineRepository = new OrderLineRepository();

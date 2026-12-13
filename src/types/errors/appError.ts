@@ -16,3 +16,6 @@ export type ErrorContext = {
 
 // A repository function's location-code key (errors/locationCodes).
 export type RepositoryCode = keyof typeof repositoryCodes;
+
+// A service function's location-code key (errors/locationCodes).
+export type ServiceCode = keyof typeof serviceCodes;

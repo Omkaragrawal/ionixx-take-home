@@ -2,20 +2,10 @@ import type { Knex } from 'knex';
 
 import { AppError } from 'errors/AppError';
 import { ErrorCodes } from 'errors/errorCodes';
+import { runWithContext } from 'errors/withContext';
 import { createIds } from 'tools/id';
 import { INSERT_CHUNK_SIZE } from 'types/constants/database';
 import type { RepositoryCode } from 'types/errors/appError';
-
-export const withRepositoryContext = async <R>(
-	key: RepositoryCode,
-	fn: () => Promise<R>,
-): Promise<R> => {
-	try {
-		return await fn();
-	} catch (error) {
-		throw AppError.from(error).addContext({ repository: key });
-	}
-};
 
 export const assignBigintColumns = <TOut>(
 	row: object,
@@ -35,52 +25,90 @@ export const assignBigintColumns = <TOut>(
 	return result as TOut;
 };
 
+// The root of every repository: @withContext tags its errors at the repository
+// layer through this method.
+export abstract class Repository {
+	public addLayerContext(error: AppError, key: RepositoryCode): AppError {
+		return error.addContext({ repository: key });
+	}
+}
+
 // A shared base repository: stamps generated ids, inserts in chunks, reads
-// bigints back exactly and wraps errors. Each table builds on it and adds its
+// bigints back exactly and wraps errors. Each table extends it and adds its
 // own queries.
-export const createBaseRepository = <
+export abstract class BaseRepository<
 	TRow extends { id: bigint },
 	TInsert extends { id: bigint },
->(options: {
-	table: string;
-	bigintColumns: readonly (keyof TRow & string)[];
-	codes: {
+> extends Repository {
+	protected abstract readonly table: string;
+
+	protected abstract readonly bigintColumns: readonly (keyof TRow & string)[];
+
+	// One location code per base method; a table needs all three even if unused.
+	protected abstract readonly codes: {
 		insert: RepositoryCode;
 		insertMany: RepositoryCode;
 		findById: RepositoryCode;
 	};
-}): {
-	insert: (executor: Knex, row: Omit<TInsert, 'id'>) => Promise<TRow>;
-	insertMany: (
+
+	public insertMany(
 		executor: Knex,
 		rows: readonly Omit<TInsert, 'id'>[],
-	) => Promise<TRow[]>;
-	findById: (executor: Knex, id: bigint) => Promise<TRow | undefined>;
-} => {
-	const { table, bigintColumns, codes } = options;
+	): Promise<TRow[]> {
+		return runWithContext(this, this.codes.insertMany, async () => {
+			if (rows.length === 0) {
+				return [];
+			}
+			return this.insertManyInternal(executor, rows);
+		});
+	}
+
+	public insert(executor: Knex, row: Omit<TInsert, 'id'>): Promise<TRow> {
+		return runWithContext(this, this.codes.insert, async () => {
+			const inserted = (await this.insertManyInternal(executor, [row])).at(0);
+			if (inserted === undefined) {
+				throw new AppError(ErrorCodes.INTERNAL);
+			}
+			return inserted;
+		});
+	}
+
+	public findById(executor: Knex, id: bigint): Promise<TRow | undefined> {
+		return runWithContext(this, this.codes.findById, async () => {
+			const rows = await executor(this.table)
+				.whereRaw('id = ?', [id.toString()])
+				.select<Record<string, unknown>[]>(this.selectColumns(executor));
+			const row = rows.at(0);
+			return row === undefined ? undefined : (
+					assignBigintColumns<TRow>(row, this.bigintColumns)
+				);
+		});
+	}
 
 	// '*' plus a CAST-to-text alias for each bigint column, so reads stay exact.
-	const selectColumns = (executor: Knex): (string | Knex.Raw)[] => [
-		'*',
-		...bigintColumns.map((column) =>
-			executor.raw(`CAST(${column} AS TEXT) as ${column}_text`),
-		),
-	];
+	private selectColumns(executor: Knex): (string | Knex.Raw)[] {
+		return [
+			'*',
+			...this.bigintColumns.map((column) =>
+				executor.raw(`CAST(${column} AS TEXT) as ${column}_text`),
+			),
+		];
+	}
 
 	// No error wrapper: insert and insertMany each add their own location code.
-	const insertManyInternal = async (
+	private async insertManyInternal(
 		executor: Knex,
 		rows: readonly Omit<TInsert, 'id'>[],
-	): Promise<TRow[]> => {
+	): Promise<TRow[]> {
 		const ids = createIds(rows.length);
 		const stamped = rows.map((row, index) => ({ ...row, id: ids[index] }));
 		const inserted: TRow[] = [];
 		for (let i = 0; i < stamped.length; i += INSERT_CHUNK_SIZE) {
-			const returned = await executor(table)
+			const returned = await executor(this.table)
 				.insert(stamped.slice(i, i + INSERT_CHUNK_SIZE))
-				.returning<Record<string, unknown>[]>(selectColumns(executor));
+				.returning<Record<string, unknown>[]>(this.selectColumns(executor));
 			for (const row of returned) {
-				inserted.push(assignBigintColumns<TRow>(row, bigintColumns));
+				inserted.push(assignBigintColumns<TRow>(row, this.bigintColumns));
 			}
 		}
 		// RETURNING order is not guaranteed; sort by the exact bigint id.
@@ -94,41 +122,5 @@ export const createBaseRepository = <
 			return 0;
 		});
 		return inserted;
-	};
-
-	const insertMany = (
-		executor: Knex,
-		rows: readonly Omit<TInsert, 'id'>[],
-	): Promise<TRow[]> =>
-		withRepositoryContext(codes.insertMany, async () => {
-			if (rows.length === 0) {
-				return [];
-			}
-			return insertManyInternal(executor, rows);
-		});
-
-	const insert = (executor: Knex, row: Omit<TInsert, 'id'>): Promise<TRow> =>
-		withRepositoryContext(codes.insert, async () => {
-			const inserted = (await insertManyInternal(executor, [row])).at(0);
-			if (inserted === undefined) {
-				throw new AppError(ErrorCodes.INTERNAL);
-			}
-			return inserted;
-		});
-
-	const findById = (executor: Knex, id: bigint): Promise<TRow | undefined> =>
-		withRepositoryContext(codes.findById, async () => {
-			// Bind id as text (knex's Value type has no bigint) but compare bare so the
-			// primary-key index is used: SQLite coerces via the column's INTEGER
-			// affinity, pg coerces the untyped param to bigint, so the match is exact.
-			const rows = await executor(table)
-				.whereRaw('id = ?', [id.toString()])
-				.select<Record<string, unknown>[]>(selectColumns(executor));
-			const row = rows.at(0);
-			return row === undefined ? undefined : (
-					assignBigintColumns<TRow>(row, bigintColumns)
-				);
-		});
-
-	return { insert, insertMany, findById };
-};
+	}
+}
