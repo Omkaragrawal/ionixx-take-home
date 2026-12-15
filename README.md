@@ -215,7 +215,8 @@ A `500` logs its cause to the console and returns a problem card that does not i
   rejected for having too many decimal places, rather than being rounded.
 - `weight`: greater than 0, at most 100, at most 4 decimal places. All weights in a
   portfolio must sum to exactly 100.
-- `price` (optional, per line): greater than 0 and a multiple of `0.05`.
+- `price` (optional, per line): greater than 0, at most `1000000000000`, and a multiple of
+  `0.05`.
 - `isin`: trimmed and uppercased, then 1 to 50 characters. There is no ISIN format check,
   and a duplicate ISIN within one portfolio is rejected.
 - `portfolio`: at least 1 line. There is no maximum line count; the 100 KB

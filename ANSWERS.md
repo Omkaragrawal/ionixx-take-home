@@ -53,10 +53,12 @@ the round trip exactly.
 Ids are generated in the app as `Date.now()` plus five random digits. A single multi-row
 insert stamps every id in the same millisecond, so with random digits alone a large order
 would hit a duplicate roughly 5% of the time. `createIds(count)` draws ids into a set and
-regenerates any same-millisecond clash until it holds `count` distinct ids. This guarantees
-uniqueness within one process only: two processes that draw the same millisecond could
-still collide on the suffix. A production fix is to put a worker or node id into the id, or
-to let the database generate ids.
+regenerates any same-millisecond clash until it holds `count` distinct ids, so the ids in
+one batch are unique. That set is per batch, not shared across calls, so two separate
+inserts into the same table in the same millisecond can still draw the same suffix, about
+1 in 100,000 per pair, and that insert then fails with a 500. There is no guarantee across
+processes either. A production fix is to put a worker or node id into the id, or to let the
+database generate ids.
 
 All arithmetic uses `bignumber.js` and is exact. The storage is not exact: the
 `decimal(p, s)` columns are stored as 8-byte floats in SQLite (and parsed with `Number` in

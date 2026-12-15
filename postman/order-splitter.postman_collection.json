@@ -1,0 +1,906 @@
+{
+	"info": {
+		"name": "Order Splitter",
+		"description": "Requests for the Order Splitter API. Start the server with `npm start` (port 3000), then run the collection in order: the first request saves `orderId` for the later ones.\n\nEvery request checks the `X-Response-Time` header. Errors are RFC 9457 `application/problem+json` with a `code` of the form `OS-<controller>-<service>-<repository>-<error>`.\n\nNot covered: the 422 `-006` inactive-stock error, which needs `ALLOW_INACTIVE_STOCKS=false` and a stock marked inactive in the database.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"event": [
+		{
+			"listen": "test",
+			"script": {
+				"type": "text/javascript",
+				"exec": [
+					"pm.test('X-Response-Time header is <n>.<3 digits>ms', () => {",
+					"  pm.expect(pm.response.headers.get('X-Response-Time')).to.match(/^\\d+\\.\\d{3}ms$/);",
+					"});"
+				]
+			}
+		}
+	],
+	"variable": [
+		{ "key": "baseUrl", "value": "http://localhost:3000" },
+		{ "key": "userId", "value": "42" },
+		{ "key": "otherUserId", "value": "43" },
+		{ "key": "orderId", "value": "" }
+	],
+	"item": [
+		{
+			"name": "Orders",
+			"description": "Create, list and fetch orders.",
+			"item": [
+				{
+					"name": "Create order (challenge example)",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "BUY INR 100 split 60/40 across the two seeded stocks at the default price 100. Saves `orderId` for the requests after it.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": 100,\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 60\n    },\n    {\n      \"isin\": \"US88160R1014\",\n      \"weight\": 40\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('201 Created', () => pm.response.to.have.status(201));",
+									"const order = pm.response.json();",
+									"pm.collectionVariables.set('orderId', order.orderId);",
+									"pm.test('order fields', () => {",
+									"  pm.expect(order.orderId).to.match(/^\\d{18}$/);",
+									"  pm.expect(order.userId).to.eql(pm.collectionVariables.get('userId'));",
+									"  pm.expect(order.side).to.eql('BUY');",
+									"  pm.expect(order.amount).to.eql('100');",
+									"  pm.expect(order.uninvestedRemainder).to.eql('0');",
+									"  pm.expect(order.quantityPrecision).to.eql(3);",
+									"  pm.expect(order.marketOpen).to.be.a('boolean');",
+									"  pm.expect(order.executeAt).to.match(/Z$/);",
+									"  pm.expect(order.createdAt).to.match(/Z$/);",
+									"});",
+									"pm.test('open market executes now, closed market later', () => {",
+									"  if (order.marketOpen) pm.expect(order.executeAt).to.eql(order.createdAt);",
+									"  else pm.expect(Date.parse(order.executeAt)).to.be.above(Date.parse(order.createdAt));",
+									"});",
+									"pm.test('60/40 split', () => {",
+									"  const byIsin = Object.fromEntries(order.lines.map((l) => [l.isin, l]));",
+									"  pm.expect(byIsin['US0378331005']).to.include({ symbol: 'AAPL', weight: '60', price: '100', amount: '60', quantity: '0.600' });",
+									"  pm.expect(byIsin['US88160R1014']).to.include({ symbol: 'TSLA', weight: '40', price: '100', amount: '40', quantity: '0.400' });",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Create order with line prices",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "A `price` on a line overrides the stored price for this order only. Prices must be multiples of 0.05.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": \"1000.50\",\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 50,\n      \"price\": 150.05\n    },\n    {\n      \"isin\": \"US88160R1014\",\n      \"weight\": 50,\n      \"price\": \"249.95\"\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('201 Created', () => pm.response.to.have.status(201));",
+									"const order = pm.response.json();",
+									"const byIsin = Object.fromEntries(order.lines.map((l) => [l.isin, l]));",
+									"pm.test('sent prices are used', () => {",
+									"  pm.expect(byIsin['US0378331005'].price).to.eql('150.05');",
+									"  pm.expect(byIsin['US88160R1014'].price).to.eql('249.95');",
+									"});",
+									"pm.test('quantities have 3 decimals and the remainder is not negative', () => {",
+									"  order.lines.forEach((l) => pm.expect(l.quantity).to.match(/^\\d+\\.\\d{3}$/));",
+									"  pm.expect(Number(order.uninvestedRemainder)).to.be.at.least(0);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Create SELL order with a new ISIN",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "`side` is case-insensitive. An unseen ISIN is added to the stock list with its ISIN as its symbol.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"sell\",\n  \"amount\": 500,\n  \"portfolio\": [\n    {\n      \"isin\": \"ine009a01021\",\n      \"weight\": 75.5\n    },\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 24.5\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('201 Created', () => pm.response.to.have.status(201));",
+									"const order = pm.response.json();",
+									"pm.test('side is uppercased', () => pm.expect(order.side).to.eql('SELL'));",
+									"pm.test('new ISIN uses itself as symbol', () => {",
+									"  const line = order.lines.find((l) => l.isin === 'INE009A01021');",
+									"  pm.expect(line.symbol).to.eql('INE009A01021');",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "List orders",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders?limit=20&offset=0",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"],
+							"query": [
+								{ "key": "limit", "value": "20" },
+								{ "key": "offset", "value": "0" }
+							]
+						},
+						"description": "Newest first. `limit` 1 to 100 (default 20), `offset` 0 or more (default 0)."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('200 OK', () => pm.response.to.have.status(200));",
+									"const page = pm.response.json();",
+									"pm.test('page shape', () => {",
+									"  pm.expect(page.orders).to.be.an('array');",
+									"  pm.expect(page.limit).to.eql(20);",
+									"  pm.expect(page.offset).to.eql(0);",
+									"});",
+									"pm.test('contains the first order', () => {",
+									"  pm.expect(page.orders.map((o) => o.orderId)).to.include(pm.collectionVariables.get('orderId'));",
+									"});",
+									"pm.test('newest first', () => {",
+									"  const times = page.orders.map((o) => Date.parse(o.createdAt));",
+									"  times.slice(1).forEach((t, i) => pm.expect(t).to.be.at.most(times[i]));",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "List orders (page of 1)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders?limit=1&offset=1",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"],
+							"query": [
+								{ "key": "limit", "value": "1" },
+								{ "key": "offset", "value": "1" }
+							]
+						},
+						"description": "Paging with `limit=1&offset=1`."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('200 OK', () => pm.response.to.have.status(200));",
+									"const page = pm.response.json();",
+									"pm.test('one order, limit and offset echoed', () => {",
+									"  pm.expect(page.orders.length).to.be.at.most(1);",
+									"  pm.expect(page.limit).to.eql(1);",
+									"  pm.expect(page.offset).to.eql(1);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Get one order",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders/{{orderId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders", "{{orderId}}"]
+						},
+						"description": "Fetches the order created by the first request."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('200 OK', () => pm.response.to.have.status(200));",
+									"pm.test('same order', () => {",
+									"  const order = pm.response.json();",
+									"  pm.expect(order.orderId).to.eql(pm.collectionVariables.get('orderId'));",
+									"  pm.expect(order.lines).to.have.length(2);",
+									"});"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "Validation errors (400)",
+			"description": "Each request breaks one validation rule.",
+			"item": [
+				{
+					"name": "Weights do not sum to 100",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "Weights 60 + 39 = 99.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": 100,\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 60\n    },\n    {\n      \"isin\": \"US88160R1014\",\n      \"weight\": 39\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));",
+									"pm.test('portfolio error', () => pm.expect(pm.response.json().errors.fieldErrors.portfolio).to.include('Weights must sum to 100'));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Amount is 0",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "`amount` must be greater than 0.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": 0,\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 60\n    },\n    {\n      \"isin\": \"US88160R1014\",\n      \"weight\": 40\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Amount has 3 decimals",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "`amount` allows at most 2 decimal places.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": 1.001,\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 60\n    },\n    {\n      \"isin\": \"US88160R1014\",\n      \"weight\": 40\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Amount over the cap",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "`amount` is at most 1000000000000.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": \"1000000000000.01\",\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 60\n    },\n    {\n      \"isin\": \"US88160R1014\",\n      \"weight\": 40\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Unknown side",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "`side` must be BUY or SELL.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"HOLD\",\n  \"amount\": 100,\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 60\n    },\n    {\n      \"isin\": \"US88160R1014\",\n      \"weight\": 40\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Duplicate ISIN",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "ISINs are uppercased first, so these two are the same.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": 100,\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 50\n    },\n    {\n      \"isin\": \"us0378331005\",\n      \"weight\": 50\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Empty portfolio",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "At least one line is required.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": 100,\n  \"portfolio\": []\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Price off the 0.05 tick",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "`price` must be a multiple of 0.05.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": 100,\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 100,\n      \"price\": 0.07\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Price over the cap",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "`price` is at most 1000000000000.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": 100,\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 100,\n      \"price\": \"1000000000000.05\"\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Invalid userId",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/abc/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "abc", "orders"]
+						},
+						"description": "`userId` must match `^\\d{1,10}$`.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": 100,\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 60\n    },\n    {\n      \"isin\": \"US88160R1014\",\n      \"weight\": 40\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Invalid orderId",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders/123",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders", "123"]
+						},
+						"description": "`orderId` must be 18 digits."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "List limit out of range",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders?limit=101",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"],
+							"query": [{ "key": "limit", "value": "101" }]
+						},
+						"description": "`limit` must be 1 to 100."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -002', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-002$/));"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "Other errors",
+			"description": "Malformed bodies, size limit, business rules, not found.",
+			"item": [
+				{
+					"name": "Malformed JSON",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "The body is cut off mid-object.",
+						"body": {
+							"mode": "raw",
+							"raw": "{ \"side\": \"BUY\", \"amount\": 100,",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 400', () => pm.response.to.have.status(400));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(400);",
+									"});",
+									"pm.test('code ends in -003', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-003$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Body over 100 KB",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "A pre-request script builds a body of about 130 KB.",
+						"body": {
+							"mode": "raw",
+							"raw": "{{bigBody}}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"// Build a body just over the 100 KB express.json() limit.",
+									"const portfolio = [];",
+									"for (let i = 0; i < 2600; i++) portfolio.push({ isin: 'ISIN' + String(i).padStart(10, '0') + 'PADDINGPADDING', weight: 1 });",
+									"pm.variables.set('bigBody', JSON.stringify({ side: 'BUY', amount: 100, portfolio }));"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 413', () => pm.response.to.have.status(413));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(413);",
+									"});",
+									"pm.test('code ends in -004', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-004$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Amount too small to buy a share",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "INR 0.01 at price 100 rounds every line down to 0 shares.",
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"side\": \"BUY\",\n  \"amount\": 0.01,\n  \"portfolio\": [\n    {\n      \"isin\": \"US0378331005\",\n      \"weight\": 60\n    },\n    {\n      \"isin\": \"US88160R1014\",\n      \"weight\": 40\n    }\n  ]\n}",
+							"options": { "raw": { "language": "json" } }
+						}
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 422', () => pm.response.to.have.status(422));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(422);",
+									"});",
+									"pm.test('code ends in -007', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-007$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Order of another user",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{otherUserId}}/orders/{{orderId}}",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{otherUserId}}", "orders", "{{orderId}}"]
+						},
+						"description": "Another user's order reads as not found, and nothing about it is returned."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 404', () => pm.response.to.have.status(404));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(404);",
+									"});",
+									"pm.test('code ends in -005', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-005$/));",
+									"pm.test('no order data leaked', () => pm.expect(pm.response.json()).to.not.have.any.keys('orderId', 'lines'));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Order that does not exist",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders/999999999999999999",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders", "999999999999999999"]
+						},
+						"description": "A well-formed id that was never issued."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 404', () => pm.response.to.have.status(404));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(404);",
+									"});",
+									"pm.test('code ends in -005', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-005$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Unknown route",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/health",
+							"host": ["{{baseUrl}}"],
+							"path": ["health"]
+						},
+						"description": "No such route."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 404', () => pm.response.to.have.status(404));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(404);",
+									"});",
+									"pm.test('code ends in -001', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-001$/));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Unsupported method",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/users/{{userId}}/orders",
+							"host": ["{{baseUrl}}"],
+							"path": ["users", "{{userId}}", "orders"]
+						},
+						"description": "Orders cannot be deleted."
+					},
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('status 404', () => pm.response.to.have.status(404));",
+									"pm.test('problem+json body', () => {",
+									"  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+									"  pm.expect(pm.response.json().status).to.eql(404);",
+									"});",
+									"pm.test('code ends in -001', () => pm.expect(pm.response.json().code).to.match(/^OS-[A-Z0-9]{4}-\\d{4}-\\d{4}-001$/));"
+								]
+							}
+						}
+					]
+				}
+			]
+		}
+	]
+}

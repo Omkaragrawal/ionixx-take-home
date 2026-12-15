@@ -1,10 +1,16 @@
 import type { Knex } from 'knex';
 import pg from 'pg';
 
-const client = (process.env.DB_CLIENT ?? 'sqlite').toLowerCase();
+// Trim each env var and treat a blank/whitespace value as unset, the same way
+// env.ts does. config.ts runs on the knex CLI path, so it cannot import env.ts.
+const clean = (value: string | undefined): string | undefined => {
+	const trimmed = value?.trim();
+	return trimmed === undefined || trimmed === '' ? undefined : trimmed;
+};
 
-// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- '' or all-whitespace must fall back to ':memory:'
-const sqliteFile = process.env.SQLITE_FILE?.trim() || ':memory:';
+const client = (clean(process.env.DB_CLIENT) ?? 'sqlite').toLowerCase();
+
+const sqliteFile = clean(process.env.SQLITE_FILE) ?? ':memory:';
 
 export const parseInt8 = (value: string): bigint => BigInt(value);
 
@@ -33,12 +39,12 @@ const config: Knex.Config =
 	client === 'pg' ?
 		{
 			client: 'pg',
-			connection: process.env.PG_URL ?? {
-				host: process.env.PGHOST ?? 'localhost',
-				port: Number(process.env.PGPORT ?? 5432),
-				user: process.env.PGUSER,
-				password: process.env.PGPASSWORD,
-				database: process.env.PGDATABASE,
+			connection: clean(process.env.PG_URL) ?? {
+				host: clean(process.env.PGHOST) ?? 'localhost',
+				port: Number(clean(process.env.PGPORT) ?? 5432),
+				user: clean(process.env.PGUSER),
+				password: clean(process.env.PGPASSWORD),
+				database: clean(process.env.PGDATABASE),
 			},
 			...shared,
 		}

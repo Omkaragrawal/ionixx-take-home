@@ -13,6 +13,9 @@ export const WEIGHT_DECIMALS = 4;
 export const WEIGHT_SUM = '100';
 
 export const PRICE_TICK = '0.05';
+// A line price shares the order-amount ceiling so a huge price cannot overflow the
+// decimal(17,4) storage column, which on Postgres is a 500 rather than a clean 400.
+export const PRICE_MAX = AMOUNT_MAX;
 
 export const ISIN_MAX_LENGTH = 50;
 

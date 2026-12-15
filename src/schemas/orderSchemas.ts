@@ -13,6 +13,7 @@ import {
 	LIST_OFFSET_DEFAULT,
 	LIST_OFFSET_MIN,
 	ORDER_ID_PATTERN,
+	PRICE_MAX,
 	PRICE_TICK,
 	SIDES,
 	USER_ID_PATTERN,
@@ -71,7 +72,7 @@ const isinSchema = z.string().trim().toUpperCase().min(1).max(ISIN_MAX_LENGTH);
 const portfolioItemSchema = z.object({
 	isin: isinSchema,
 	weight: decimalField({ max: WEIGHT_MAX, decimals: WEIGHT_DECIMALS }),
-	price: decimalField({ multipleOf: PRICE_TICK }).optional(),
+	price: decimalField({ max: PRICE_MAX, multipleOf: PRICE_TICK }).optional(),
 });
 
 const createOrder: z.ZodType<CreateOrderBody> = z
