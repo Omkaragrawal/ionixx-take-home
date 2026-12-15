@@ -616,4 +616,47 @@ describe('orders HTTP API (in-memory sqlite)', () => {
 		expect(lines).toHaveLength(1);
 		expect(lines[0]).toMatch(/^POST \/users\/42\/orders 201 \d+\.\d{3}ms\n$/);
 	});
+
+	it('T10-27 answers the CORS preflight and allows the cross-origin request', async () => {
+		const origin = 'https://partner.example';
+		const preflight = await request(app)
+			.options('/users/42/orders')
+			.set('Origin', origin)
+			.set('Access-Control-Request-Method', 'POST');
+		expect(preflight.status).toBe(204);
+		expect(preflight.headers['access-control-allow-origin']).toBe('*');
+		expect(preflight.headers['access-control-allow-methods']).toBe(
+			'GET,HEAD,PUT,PATCH,POST,DELETE',
+		);
+		const res = await request(app)
+			.get('/users/42/orders')
+			.set('Origin', origin);
+		expect(res.status).toBe(200);
+		expect(res.headers['access-control-allow-origin']).toBe('*');
+	});
+
+	it('T10-29 times and logs the CORS preflight like every other request', async () => {
+		const writeSpy = vi.spyOn(process.stdout, 'write');
+		const res = await request(app)
+			.options('/users/42/orders')
+			.set('Origin', 'https://partner.example')
+			.set('Access-Control-Request-Method', 'POST');
+		expect(res.status).toBe(204);
+		expect(res.headers['x-response-time']).toMatch(/^\d+\.\d{3}ms$/);
+		const optionsLines = (): string[] =>
+			writeSpy.mock.calls
+				.map((call) => call[0])
+				.filter((chunk): chunk is string => typeof chunk === 'string')
+				.filter((line) => line.startsWith('OPTIONS /users/42/orders'));
+		// morgan logs on the response 'finish' event, which can fire just after
+		// supertest resolves; give it a few macrotasks to flush.
+		for (let i = 0; i < 50 && optionsLines().length === 0; i += 1) {
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		const lines = optionsLines();
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toMatch(
+			/^OPTIONS \/users\/42\/orders 204 \d+\.\d{3}ms\n$/,
+		);
+	});
 });

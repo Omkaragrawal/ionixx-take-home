@@ -3,8 +3,8 @@ import pg from 'pg';
 
 const client = (process.env.DB_CLIENT ?? 'sqlite').toLowerCase();
 
-// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- '' must fall back to ':memory:'
-const sqliteFile = process.env.SQLITE_FILE || ':memory:';
+// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- '' or all-whitespace must fall back to ':memory:'
+const sqliteFile = process.env.SQLITE_FILE?.trim() || ':memory:';
 
 export const parseInt8 = (value: string): bigint => BigInt(value);
 

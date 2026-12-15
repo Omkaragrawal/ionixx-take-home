@@ -1,4 +1,5 @@
 import compression from 'compression';
+import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -15,6 +16,7 @@ export const createApp = (): Express => {
 	app.use(compression());
 	app.use(responseTime({ digits: 3, suffix: true }));
 	app.use(morgan(':method :url :status :res[x-response-time]'));
+	app.use(cors());
 	app.use(express.json());
 	app.use('/users/:userId/orders', OrdersRouter);
 	app.use(notFoundHandler);
