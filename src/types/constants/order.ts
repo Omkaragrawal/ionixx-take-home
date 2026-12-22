@@ -17,7 +17,7 @@ export const PRICE_TICK = '0.05';
 // decimal(17,4) storage column, which on Postgres is a 500 rather than a clean 400.
 export const PRICE_MAX = AMOUNT_MAX;
 
-export const ISIN_MAX_LENGTH = 50;
+export const ISIN_PATTERN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 
 export const LIST_LIMIT_MIN = 1;
 export const LIST_LIMIT_MAX = 100;

@@ -258,8 +258,8 @@ describe('orders HTTP API (in-memory sqlite)', () => {
 	});
 
 	it('T9-09 rejects a body over the 100 KB limit with the too-large code', async () => {
-		const portfolio = Array.from({ length: 3500 }, (_, i) => ({
-			isin: `BIG${String(i).padStart(10, '0')}`,
+		const portfolio = Array.from({ length: 3500 }, () => ({
+			isin: AAPL,
 			weight: 1,
 		}));
 		const bigBody = { side: 'BUY', amount: 100, portfolio };
@@ -694,5 +694,239 @@ describe('orders HTTP API (in-memory sqlite)', () => {
 		const read = await request(app).get(`/users/42/orders/${order.orderId}`);
 		expect(read.status).toBe(200);
 		expect(orderBody(read.body)).toMatchObject(expected);
+	});
+
+	it('T12-13 rejects a script-tag ISIN without saving anything', async () => {
+		const res = await request(app)
+			.post('/users/42/orders')
+			.send({
+				side: 'BUY',
+				amount: '100',
+				portfolio: [{ isin: '<script>alert(1)</script>', weight: 100 }],
+			});
+
+		expect(res.status).toBe(400);
+		expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+		expect(recordBody(res.body).code).toBe('OS-0000-0000-0000-002');
+		expect(fieldErrorsOf(res.body)?.portfolio).toBeDefined();
+		expect(await db(TableName.STOCKS).count({ c: '*' }).first()).toEqual({
+			c: 2,
+		});
+		expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+			c: 0,
+		});
+	});
+
+	it('T12-14 rejects an unknown list filter', async () => {
+		const path = '/users/42/orders?foo=1';
+		const res = await request(app).get(path);
+
+		expect(res.status).toBe(400);
+		expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+		expect(recordBody(res.body)).toMatchObject({
+			code: 'OS-OR02-0000-0000-002',
+			instance: path,
+		});
+	});
+
+	it('T12-15 rejects an unknown quantity field without saving an order', async () => {
+		const res = await request(app)
+			.post('/users/42/orders')
+			.send({
+				side: 'BUY',
+				amount: '100',
+				portfolio: [{ isin: AAPL, weight: 100, qty: 5 }],
+			});
+
+		expect(res.status).toBe(400);
+		expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+		expect(recordBody(res.body).code).toBe('OS-0000-0000-0000-002');
+		expect(fieldErrorsOf(res.body)?.portfolio).toBeDefined();
+		expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+			c: 0,
+		});
+	});
+
+	it('T12-29 adds a new stock from a normalized foreign ISIN', async () => {
+		expect(await db(TableName.STOCKS).count({ c: '*' }).first()).toEqual({
+			c: 2,
+		});
+
+		const res = await request(app)
+			.post('/users/42/orders')
+			.send({
+				side: 'BUY',
+				amount: '100',
+				portfolio: [{ isin: '  de0007164600  ', weight: 100 }],
+			});
+
+		expect(res.status).toBe(201);
+		expect(orderBody(res.body).lines[0]).toMatchObject({
+			isin: 'DE0007164600',
+			symbol: 'DE0007164600',
+			price: '100',
+			quantity: '1.000',
+			amount: '100',
+		});
+		expect(await db(TableName.STOCKS).count({ c: '*' }).first()).toEqual({
+			c: 3,
+		});
+		expect(
+			await db(TableName.STOCKS)
+				.where('isin', 'DE0007164600')
+				.first('isin', 'created_by_user_id'),
+		).toEqual({ isin: 'DE0007164600', created_by_user_id: '42' });
+	});
+
+	it('T12-30 rejects bad check digits and SQL-looking ISINs without writes', async () => {
+		for (const isin of ['US0378331006', "X'; DROP TABLE orders;--"]) {
+			const res = await request(app)
+				.post('/users/42/orders')
+				.send({
+					side: 'BUY',
+					amount: '100',
+					portfolio: [{ isin, weight: 100 }],
+				});
+
+			expect(res.status).toBe(400);
+			expect(res.headers['content-type']).toMatch(
+				/^application\/problem\+json/,
+			);
+			expect(recordBody(res.body).code).toBe('OS-0000-0000-0000-002');
+			expect(fieldErrorsOf(res.body)?.portfolio).toBeDefined();
+			expect(await db(TableName.STOCKS).count({ c: '*' }).first()).toEqual({
+				c: 2,
+			});
+			expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+				c: 0,
+			});
+		}
+	});
+
+	it('T12-31 rejects an extra user ID without saving an order', async () => {
+		const res = await request(app)
+			.post('/users/42/orders')
+			.send({
+				userId: '99',
+				side: 'BUY',
+				amount: '100',
+				portfolio: [{ isin: AAPL, weight: 100 }],
+			});
+
+		expect(res.status).toBe(400);
+		expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+		expect(recordBody(res.body).code).toBe('OS-0000-0000-0000-002');
+		expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+			c: 0,
+		});
+	});
+
+	it('T12-32 rejects an unknown sort key alongside a valid limit', async () => {
+		const path = '/users/42/orders?limit=10&sort=asc';
+		const res = await request(app).get(path);
+
+		expect(res.status).toBe(400);
+		expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+		expect(recordBody(res.body)).toMatchObject({
+			code: 'OS-OR02-0000-0000-002',
+			instance: path,
+		});
+	});
+
+	it('T12-33 rejects an oversized JSON body before ISIN validation', async () => {
+		const json = JSON.stringify({
+			side: 'BUY',
+			amount: '100',
+			portfolio: [{ isin: 'QAZZ000000', weight: 100 }],
+		});
+		const body = json.padEnd(102401, ' ');
+		expect(Buffer.byteLength(body)).toBe(102401);
+
+		const res = await request(app)
+			.post('/users/42/orders')
+			.set('Content-Type', 'application/json')
+			.send(body);
+
+		expect(res.status).toBe(413);
+		expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+		expect(recordBody(res.body).code).toBe('OS-0000-0000-0000-004');
+		expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+			c: 0,
+		});
+	});
+
+	it('T12-35 rejects the whole order when only one ISIN is invalid', async () => {
+		const res = await request(app)
+			.post('/users/42/orders')
+			.send({
+				side: 'BUY',
+				amount: '100',
+				portfolio: [
+					{ isin: AAPL, weight: 50 },
+					{ isin: 'US88160R1015', weight: 50 },
+				],
+			});
+
+		expect(res.status).toBe(400);
+		expect(recordBody(res.body).code).toBe('OS-0000-0000-0000-002');
+		expect(fieldErrorsOf(res.body)?.portfolio).toContain('Invalid ISIN');
+		expect(await db(TableName.STOCKS).count({ c: '*' }).first()).toEqual({
+			c: 2,
+		});
+		expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+			c: 0,
+		});
+	});
+
+	it('T12-36 reports an unknown top-level key as a form error', async () => {
+		const res = await request(app)
+			.post('/users/42/orders')
+			.send({
+				side: 'BUY',
+				amount: '100',
+				portfolio: [{ isin: AAPL, weight: 100 }],
+				extra: 1,
+			});
+
+		expect(res.status).toBe(400);
+		expect(recordBody(res.body)).toMatchObject({
+			code: 'OS-0000-0000-0000-002',
+			errors: { formErrors: ['Unrecognized key: "extra"'] },
+		});
+		expect(fieldErrorsOf(res.body)).toBeDefined();
+		expect(fieldErrorsOf(res.body)).not.toHaveProperty('extra');
+		expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+			c: 0,
+		});
+	});
+
+	it('T12-37 rejects a numeric ISIN before storing an order', async () => {
+		const res = await request(app)
+			.post('/users/42/orders')
+			.send({
+				side: 'BUY',
+				amount: '100',
+				portfolio: [{ isin: 37833100, weight: 100 }],
+			});
+
+		expect(res.status).toBe(400);
+		expect(recordBody(res.body).code).toBe('OS-0000-0000-0000-002');
+		expect(fieldErrorsOf(res.body)?.portfolio).toContain(
+			'Invalid input: expected string, received number',
+		);
+		expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+			c: 0,
+		});
+	});
+
+	it('T12-38 ignores unknown query keys when fetching one order', async () => {
+		const order = await createChallengeOrder('42');
+		const path = `/users/42/orders/${order.orderId}`;
+		const withQuery = await request(app).get(path + '?foo=1');
+		const plain = await request(app).get(path);
+
+		expect(withQuery.status).toBe(200);
+		expect(plain.status).toBe(200);
+		expect(orderBody(withQuery.body)).toEqual(orderBody(plain.body));
 	});
 });

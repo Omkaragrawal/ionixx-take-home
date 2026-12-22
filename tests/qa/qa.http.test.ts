@@ -16,6 +16,7 @@ import { env } from 'env';
 import { AppError } from 'errors/AppError';
 import { orderLineRepository } from 'repositories/orderLineRepository';
 import { orderRepository } from 'repositories/orderRepository';
+import { isValidIsin } from 'tools/isin';
 import { TableName } from 'types/enums/tableName';
 import type { OrderLineResponse, OrderResponse } from 'types/services/order';
 
@@ -310,46 +311,31 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 		expect(orderBody(dime.body).uninvestedRemainder).toBe('0');
 	});
 
-	it('QA-08 accepts a 50-char isin after trimming and rejects 51', async () => {
-		const fifty = 'A'.repeat(50);
-		const create = await request(app)
-			.post('/users/42/orders')
-			.send({
-				side: 'BUY',
-				amount: '100',
-				portfolio: [{ isin: `  ${fifty.toLowerCase()}  `, weight: 100 }],
-			});
-		expect(create.status).toBe(201);
-		const got = await request(app).get(
-			`/users/42/orders/${orderBody(create.body).orderId}`,
-		);
-		expect(got.status).toBe(200);
-		expect(lineOf(orderBody(got.body).lines, fifty)).toMatchObject({
-			isin: fifty,
-			symbol: fifty,
-		});
-		const [stock] = await db(TableName.STOCKS)
-			.where('isin', fifty)
-			.select<{ ticker: string; company_name: string }[]>(
-				'ticker',
-				'company_name',
+	it('QA-08 rejects 50- and 51-character ISINs after trimming without writes', async () => {
+		for (const isin of [
+			'  ' + 'a'.repeat(50) + '  ',
+			'  ' + 'b'.repeat(51) + '  ',
+		]) {
+			const res = await request(app)
+				.post('/users/42/orders')
+				.send({
+					side: 'BUY',
+					amount: '100',
+					portfolio: [{ isin, weight: 100 }],
+				});
+			expect(res.status).toBe(400);
+			expect(res.headers['content-type']).toMatch(
+				/^application\/problem\+json/,
 			);
-		expect(stock.ticker).toHaveLength(50);
-		expect(stock.company_name).toHaveLength(50);
-
-		const tooLong = await request(app)
-			.post('/users/42/orders')
-			.send({
-				side: 'BUY',
-				amount: '100',
-				portfolio: [{ isin: `  ${'b'.repeat(51)}  `, weight: 100 }],
+			expect(recordBody(res.body).code).toBe('OS-0000-0000-0000-002');
+			expect(fieldErrorsOf(res.body)?.portfolio).toContain('Invalid ISIN');
+			expect(await db(TableName.STOCKS).count({ c: '*' }).first()).toEqual({
+				c: 2,
 			});
-		expect(tooLong.status).toBe(400);
-		expect(tooLong.headers['content-type']).toMatch(
-			/^application\/problem\+json/,
-		);
-		expect(recordBody(tooLong.body).code).toBe('OS-0000-0000-0000-002');
-		expect(fieldErrorsOf(tooLong.body)?.portfolio).toBeDefined();
+			expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+				c: 0,
+			});
+		}
 	});
 
 	it('QA-10 rejects the same stock twice in one order', async () => {
@@ -670,10 +656,16 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 	});
 
 	it('QA-23 accepts a large order just under the 100 KB limit', async () => {
-		const portfolio = Array.from({ length: 2000 }, (_, i) => ({
-			isin: `QAZZ${String(i).padStart(6, '0')}`,
-			weight: 0.05,
-		}));
+		const portfolio = Array.from({ length: 2000 }, (_, i) => {
+			const serial = String(i).padStart(9, '0');
+			const checkDigit = [...'0123456789'].find((d) =>
+				isValidIsin('US' + serial + d),
+			);
+			if (checkDigit === undefined) {
+				throw new Error('No valid ISIN check digit for serial ' + serial);
+			}
+			return { isin: 'US' + serial + checkDigit, weight: 0.05 };
+		});
 		const body = padJsonToBytes(
 			{ side: 'BUY', amount: '1000000', portfolio },
 			102380,
@@ -1091,24 +1083,24 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 		}
 	});
 
-	it('QA-39 stores sql-injection isin text as plain data', async () => {
+	it('QA-39 rejects a SQL-looking ISIN without saving a stock or order', async () => {
+		const countBefore = await db(TableName.STOCKS).count({ c: '*' }).first();
 		const isin = "X'; DROP TABLE orders;--";
-		const create = await request(app)
+		const res = await request(app)
 			.post('/users/42/orders')
 			.send({ side: 'BUY', amount: '100', portfolio: [{ isin, weight: 100 }] });
-		expect(create.status).toBe(201);
-		const got = await request(app).get(
-			`/users/42/orders/${orderBody(create.body).orderId}`,
+
+		expect(res.status).toBe(400);
+		expect(recordBody(res.body).code).toBe('OS-0000-0000-0000-002');
+		expect(await db(TableName.STOCKS).count({ c: '*' }).first()).toEqual(
+			countBefore,
 		);
-		expect(got.status).toBe(200);
-		const line = orderBody(got.body).lines[0];
-		expect(line.isin).toBe("X'; DROP TABLE ORDERS;--");
-		expect(line.symbol).toBe("X'; DROP TABLE ORDERS;--");
-		expect(await db.schema.hasTable('orders')).toBe(true);
-		expect(await db.schema.hasTable('stocks')).toBe(true);
+		expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+			c: 0,
+		});
 	});
 
-	it('QA-40 ignores extra client-supplied ids and symbols', async () => {
+	it('QA-40 rejects extra client-supplied fields without saving an order', async () => {
 		const res = await request(app)
 			.post('/users/42/orders')
 			.send({
@@ -1119,11 +1111,11 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 				amount: '100',
 				portfolio: [{ isin: AAPL, weight: 100, stockId: 999, symbol: 'FAKE' }],
 			});
-		expect(res.status).toBe(201);
-		expect(orderBody(res.body).userId).toBe('42');
-		expect(orderBody(res.body).orderId).toMatch(/^1796655600000\d{5}$/);
-		expect(orderBody(res.body).marketOpen).toBe(true);
-		expect(lineOf(orderBody(res.body).lines, AAPL).symbol).toBe('AAPL');
+		expect(res.status).toBe(400);
+		expect(recordBody(res.body).code).toBe('OS-0000-0000-0000-002');
+		expect(await db(TableName.ORDERS).count({ c: '*' }).first()).toEqual({
+			c: 0,
+		});
 	});
 
 	it('QA-41 keeps helmet headers and hides the server on error answers', async () => {

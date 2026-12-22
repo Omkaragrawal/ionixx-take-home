@@ -26,7 +26,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: 0.30000000000000004,
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -35,7 +35,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: 0,
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -44,7 +44,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: -5,
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -53,7 +53,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: 'abc',
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -62,7 +62,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '1000000000000.01',
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -71,7 +71,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '1000000000000',
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(true);
 		if (result.success) {
@@ -83,7 +83,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '100',
-			portfolio: [{ isin: 'AAPL', weight: 100, price: 2450.03 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100, price: 2450.03 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -92,7 +92,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '100',
-			portfolio: [{ isin: 'AAPL', weight: 100, price: 0 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100, price: 0 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -102,9 +102,9 @@ describe('OrderSchemas.createOrder', () => {
 			side: 'BUY',
 			amount: '100',
 			portfolio: [
-				{ isin: 'A', weight: 33.3333 },
-				{ isin: 'B', weight: 33.3333 },
-				{ isin: 'C', weight: 33.3334 },
+				{ isin: 'US0378331005', weight: 33.3333 },
+				{ isin: 'US88160R1014', weight: 33.3333 },
+				{ isin: 'US5949181045', weight: 33.3334 },
 			],
 		});
 		expect(result.success).toBe(true);
@@ -115,9 +115,9 @@ describe('OrderSchemas.createOrder', () => {
 			side: 'BUY',
 			amount: '100',
 			portfolio: [
-				{ isin: 'A', weight: 33.33 },
-				{ isin: 'B', weight: 33.33 },
-				{ isin: 'C', weight: 33.33 },
+				{ isin: 'US0378331005', weight: 33.33 },
+				{ isin: 'US88160R1014', weight: 33.33 },
+				{ isin: 'US5949181045', weight: 33.33 },
 			],
 		});
 		expect(result.success).toBe(false);
@@ -128,8 +128,8 @@ describe('OrderSchemas.createOrder', () => {
 			side: 'BUY',
 			amount: '100',
 			portfolio: [
-				{ isin: 'A', weight: 12.34567 },
-				{ isin: 'B', weight: 87.65433 },
+				{ isin: 'US0378331005', weight: 12.34567 },
+				{ isin: 'US88160R1014', weight: 87.65433 },
 			],
 		});
 		expect(result.success).toBe(false);
@@ -140,8 +140,8 @@ describe('OrderSchemas.createOrder', () => {
 			side: 'BUY',
 			amount: '100',
 			portfolio: [
-				{ isin: 'abc', weight: 50 },
-				{ isin: 'ABC ', weight: 50 },
+				{ isin: 'us5949181045', weight: 50 },
+				{ isin: 'US5949181045 ', weight: 50 },
 			],
 		});
 		expect(result.success).toBe(false);
@@ -180,7 +180,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'HOLD',
 			amount: '100',
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -189,7 +189,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'sell',
 			amount: 123.45,
-			portfolio: [{ isin: 'AAPL', weight: 100, price: '0.05' }],
+			portfolio: [{ isin: 'US0378331005', weight: 100, price: '0.05' }],
 		});
 		expect(result.success).toBe(true);
 		if (result.success) {
@@ -203,7 +203,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '0.01',
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(true);
 		if (result.success) {
@@ -215,7 +215,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '0.001',
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -224,7 +224,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: Infinity,
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -233,7 +233,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: Number.NaN,
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -242,7 +242,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '',
-			portfolio: [{ isin: 'AAPL', weight: 100 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -252,8 +252,8 @@ describe('OrderSchemas.createOrder', () => {
 			side: 'BUY',
 			amount: '100',
 			portfolio: [
-				{ isin: 'A', weight: 0.0001 },
-				{ isin: 'B', weight: 99.9999 },
+				{ isin: 'US0378331005', weight: 0.0001 },
+				{ isin: 'US88160R1014', weight: 99.9999 },
 			],
 		});
 		expect(result.success).toBe(true);
@@ -268,8 +268,8 @@ describe('OrderSchemas.createOrder', () => {
 			side: 'BUY',
 			amount: '100',
 			portfolio: [
-				{ isin: 'A', weight: 0 },
-				{ isin: 'B', weight: 100 },
+				{ isin: 'US0378331005', weight: 0 },
+				{ isin: 'US88160R1014', weight: 100 },
 			],
 		});
 		expect(result.success).toBe(false);
@@ -279,7 +279,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '100',
-			portfolio: [{ isin: 'A', weight: 100.0001 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100.0001 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -289,8 +289,8 @@ describe('OrderSchemas.createOrder', () => {
 			side: 'BUY',
 			amount: '100',
 			portfolio: [
-				{ isin: 'A', weight: 50 },
-				{ isin: 'B', weight: 50.0001 },
+				{ isin: 'US0378331005', weight: 50 },
+				{ isin: 'US88160R1014', weight: 50.0001 },
 			],
 		});
 		expect(result.success).toBe(false);
@@ -300,7 +300,7 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '100',
-			portfolio: [{ isin: 'AAPL', weight: 100, price: -0.05 }],
+			portfolio: [{ isin: 'US0378331005', weight: 100, price: -0.05 }],
 		});
 		expect(result.success).toBe(false);
 	});
@@ -309,21 +309,27 @@ describe('OrderSchemas.createOrder', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '100',
-			portfolio: [{ isin: 'AAPL', weight: 100, price: 0.30000000000000004 }],
+			portfolio: [
+				{ isin: 'US0378331005', weight: 100, price: 0.30000000000000004 },
+			],
 		});
 		expect(result.success).toBe(false);
 	});
 
-	it('T4-48: accepts an isin at the 50-character limit', () => {
+	it('T4-48: rejects a 50-character ISIN', () => {
 		const result = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '100',
 			portfolio: [{ isin: 'A'.repeat(50), weight: 100 }],
 		});
-		expect(result.success).toBe(true);
-		if (result.success) {
-			expect(result.data.portfolio[0].isin).toBe('A'.repeat(50));
-		}
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toMatchObject([
+			{
+				code: 'custom',
+				path: ['portfolio', 0, 'isin'],
+				message: 'Invalid ISIN',
+			},
+		]);
 	});
 
 	it('T4-49: rejects a whitespace-only isin', () => {
@@ -340,9 +346,9 @@ describe('OrderSchemas.createOrder', () => {
 			side: 'BUY',
 			amount: '100',
 			portfolio: [
-				{ isin: 'abc', weight: 30 },
-				{ isin: 'XYZ', weight: 40 },
-				{ isin: ' abc ', weight: 30 },
+				{ isin: 'us5949181045', weight: 30 },
+				{ isin: 'US02079K3059', weight: 40 },
+				{ isin: ' us5949181045 ', weight: 30 },
 			],
 		});
 		expect(result.success).toBe(false);
@@ -364,10 +370,225 @@ describe('OrderSchemas.createOrder', () => {
 			const result = OrderSchemas.createOrder.safeParse({
 				side: 'BUY',
 				amount,
-				portfolio: [{ isin: 'AAPL', weight: 100 }],
+				portfolio: [{ isin: 'US0378331005', weight: 100 }],
 			});
 			expect(result.success).toBe(false);
 		}
+	});
+});
+
+describe('OrderSchemas ISIN and strict field validation', () => {
+	const appleLine = { isin: 'US0378331005', weight: 100 };
+	const order = { side: 'BUY', amount: '100', portfolio: [appleLine] };
+
+	it('T12-08 rejects script-like input at the ISIN field', () => {
+		const result = OrderSchemas.createOrder.safeParse({
+			...order,
+			portfolio: [{ ...appleLine, isin: '<script>alert(1)</script>' }],
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toMatchObject([
+			{
+				code: 'custom',
+				path: ['portfolio', 0, 'isin'],
+				message: 'Invalid ISIN',
+			},
+		]);
+	});
+
+	it('T12-09 rejects an unknown order field', () => {
+		const result = OrderSchemas.createOrder.safeParse({ ...order, extra: 1 });
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toMatchObject([
+			{ code: 'unrecognized_keys', path: [], keys: ['extra'] },
+		]);
+	});
+
+	it('T12-10 rejects an unknown quantity field on a line', () => {
+		const result = OrderSchemas.createOrder.safeParse({
+			...order,
+			portfolio: [{ ...appleLine, qty: 5 }],
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toMatchObject([
+			{ code: 'unrecognized_keys', path: ['portfolio', 0], keys: ['qty'] },
+		]);
+	});
+
+	it('T12-11 rejects an unknown query key and accepts limit', () => {
+		const unknownKey = OrderSchemas.listQuery.safeParse({ foo: '1' });
+		expect(unknownKey.success).toBe(false);
+		expect(unknownKey.error?.issues).toMatchObject([
+			{ code: 'unrecognized_keys', path: [], keys: ['foo'] },
+		]);
+		expect(OrderSchemas.listQuery.safeParse({ limit: '5' })).toEqual({
+			success: true,
+			data: { limit: 5, offset: 0 },
+		});
+	});
+
+	it('T12-12 still rejects an off-tick price with a valid ISIN', () => {
+		const result = OrderSchemas.createOrder.safeParse({
+			...order,
+			portfolio: [{ ...appleLine, price: 2450.03 }],
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toMatchObject([
+			{
+				code: 'custom',
+				path: ['portfolio', 0, 'price'],
+				message: 'Must be a multiple of the tick size',
+			},
+		]);
+	});
+
+	it('T12-20 trims and uppercases a valid foreign ISIN', () => {
+		const result = OrderSchemas.createOrder.safeParse({
+			...order,
+			portfolio: [{ ...appleLine, isin: '  de0007164600\t' }],
+		});
+		expect(result.success).toBe(true);
+		expect(result.data?.portfolio[0].isin).toBe('DE0007164600');
+	});
+
+	it('T12-21 reports Invalid ISIN for empty or whitespace-only input', () => {
+		for (const isin of ['', '   ']) {
+			const result = OrderSchemas.createOrder.safeParse({
+				...order,
+				portfolio: [{ ...appleLine, isin }],
+			});
+			expect(result.success).toBe(false);
+			expect(result.error?.issues).toMatchObject([
+				{
+					code: 'custom',
+					path: ['portfolio', 0, 'isin'],
+					message: 'Invalid ISIN',
+				},
+			]);
+		}
+	});
+
+	it('T12-22 rejects a 50-character ISIN and SQL-looking text', () => {
+		for (const isin of ['A'.repeat(50), "X'; DROP TABLE orders;--"]) {
+			const result = OrderSchemas.createOrder.safeParse({
+				...order,
+				portfolio: [{ ...appleLine, isin }],
+			});
+			expect(result.success).toBe(false);
+			expect(result.error?.issues).toMatchObject([
+				{
+					code: 'custom',
+					path: ['portfolio', 0, 'isin'],
+					message: 'Invalid ISIN',
+				},
+			]);
+		}
+	});
+
+	it('T12-23 points to the wrong check digit on the second line', () => {
+		const result = OrderSchemas.createOrder.safeParse({
+			...order,
+			portfolio: [
+				{ isin: 'US0378331005', weight: 50 },
+				{ isin: 'US88160R1015', weight: 50 },
+			],
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toMatchObject([
+			{
+				code: 'custom',
+				path: ['portfolio', 1, 'isin'],
+				message: 'Invalid ISIN',
+			},
+		]);
+	});
+
+	it('T12-24 points to an unknown key on the second line', () => {
+		const result = OrderSchemas.createOrder.safeParse({
+			...order,
+			portfolio: [
+				{ isin: 'US0378331005', weight: 50 },
+				{ isin: 'US88160R1014', weight: 50, symbol: 'TSLA' },
+			],
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toMatchObject([
+			{ code: 'unrecognized_keys', path: ['portfolio', 1], keys: ['symbol'] },
+		]);
+	});
+
+	it('T12-25 still rejects duplicate ISINs after normalization', () => {
+		const result = OrderSchemas.createOrder.safeParse({
+			...order,
+			portfolio: [
+				{ isin: 'us0378331005', weight: 50 },
+				{ isin: ' US0378331005 ', weight: 50 },
+			],
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toMatchObject([
+			{
+				code: 'custom',
+				path: ['portfolio', 1, 'isin'],
+				message: 'Duplicate ISIN in portfolio',
+			},
+		]);
+	});
+
+	it('T12-26 reports both unknown top-level ID fields', () => {
+		const result = OrderSchemas.createOrder.safeParse({
+			...order,
+			userId: '99',
+			orderId: '1',
+			amount: 100,
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toMatchObject([
+			{ code: 'unrecognized_keys', path: [], keys: ['userId', 'orderId'] },
+		]);
+	});
+
+	it('T12-27 preserves blank defaults and explicit pagination', () => {
+		expect(OrderSchemas.listQuery.safeParse({ limit: '', offset: '' })).toEqual(
+			{ success: true, data: { limit: 20, offset: 0 } },
+		);
+		expect(
+			OrderSchemas.listQuery.safeParse({ limit: '10', offset: '20' }),
+		).toEqual({ success: true, data: { limit: 10, offset: 20 } });
+	});
+
+	it('T12-28 rejects an unknown sort key alongside a valid limit', () => {
+		const result = OrderSchemas.listQuery.safeParse({
+			limit: '10',
+			sort: 'desc',
+		});
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toMatchObject([
+			{ code: 'unrecognized_keys', path: [], keys: ['sort'] },
+		]);
+	});
+
+	it('T12-39 reports both an invalid ISIN and an unknown line key', () => {
+		const result = OrderSchemas.createOrder.safeParse({
+			...order,
+			portfolio: [{ isin: 'US0378331006', weight: 100, qty: 5 }],
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					code: 'custom',
+					path: ['portfolio', 0, 'isin'],
+					message: 'Invalid ISIN',
+				}),
+				expect.objectContaining({
+					code: 'unrecognized_keys',
+					path: ['portfolio', 0],
+					keys: ['qty'],
+				}),
+			]),
+		);
 	});
 });
 

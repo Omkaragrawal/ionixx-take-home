@@ -1,12 +1,12 @@
 import { BigNumber } from 'bignumber.js';
 import { z } from 'zod';
 
+import { isValidIsin } from 'tools/isin';
 import {
 	AMOUNT_DECIMALS,
 	AMOUNT_MAX,
 	DECIMAL_STRING_PATTERN,
 	INTEGER_STRING_PATTERN,
-	ISIN_MAX_LENGTH,
 	LIST_LIMIT_DEFAULT,
 	LIST_LIMIT_MAX,
 	LIST_LIMIT_MIN,
@@ -65,18 +65,20 @@ const decimalField = (rules: {
 
 const sideSchema = z.string().toUpperCase().pipe(z.enum(SIDES));
 
-// Trimmed and uppercased first, then checked non-empty and within the length
-// limit, so '   ' (empty after trim) and a 51-character isin are both rejected.
-const isinSchema = z.string().trim().toUpperCase().min(1).max(ISIN_MAX_LENGTH);
+const isinSchema = z
+	.string()
+	.trim()
+	.toUpperCase()
+	.refine(isValidIsin, 'Invalid ISIN');
 
-const portfolioItemSchema = z.object({
+const portfolioItemSchema = z.strictObject({
 	isin: isinSchema,
 	weight: decimalField({ max: WEIGHT_MAX, decimals: WEIGHT_DECIMALS }),
 	price: decimalField({ max: PRICE_MAX, multipleOf: PRICE_TICK }).optional(),
 });
 
 const createOrder: z.ZodType<CreateOrderBody> = z
-	.object({
+	.strictObject({
 		side: sideSchema,
 		amount: decimalField({ max: AMOUNT_MAX, decimals: AMOUNT_DECIMALS }),
 		portfolio: z.array(portfolioItemSchema).min(1),
@@ -124,7 +126,7 @@ const orderParams = z.object({
 const blankToUndefined = (value: unknown): unknown =>
 	typeof value === 'string' && value.trim() === '' ? undefined : value;
 
-const listQuery = z.object({
+const listQuery = z.strictObject({
 	limit: z.preprocess(
 		blankToUndefined,
 		z

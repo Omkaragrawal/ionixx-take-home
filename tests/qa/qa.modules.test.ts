@@ -35,8 +35,8 @@ describe('QA schemas and tools (no database)', () => {
 			side: 'BUY',
 			amount: '100',
 			portfolio: [
-				{ isin: 'A', weight: 50 },
-				{ isin: 'B', weight: 49.9999 },
+				{ isin: 'US0378331005', weight: 50 },
+				{ isin: 'US88160R1014', weight: 49.9999 },
 			],
 		});
 		expect(result.success).toBe(false);
@@ -53,7 +53,7 @@ describe('QA schemas and tools (no database)', () => {
 		const make = (price: number): unknown => ({
 			side: 'BUY',
 			amount: '100',
-			portfolio: [{ isin: 'AAPL', weight: 100, price }],
+			portfolio: [{ isin: 'US0378331005', weight: 100, price }],
 		});
 		expect(OrderSchemas.createOrder.safeParse(make(0.04)).success).toBe(false);
 		expect(OrderSchemas.createOrder.safeParse(make(0.07)).success).toBe(false);
@@ -64,15 +64,15 @@ describe('QA schemas and tools (no database)', () => {
 		}
 	});
 
-	it('QA-09 counts isin length after trimming', () => {
+	it('QA-09 validates the ISIN after trimming', () => {
 		const ok = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '100',
-			portfolio: [{ isin: `  ${'x'.repeat(50)}\t`, weight: 100 }],
+			portfolio: [{ isin: '  US0378331005\t', weight: 100 }],
 		});
 		expect(ok.success).toBe(true);
 		if (ok.success) {
-			expect(ok.data.portfolio[0].isin).toBe('X'.repeat(50));
+			expect(ok.data.portfolio[0].isin).toBe('US0378331005');
 		}
 		const tooLong = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
@@ -144,21 +144,21 @@ describe('QA schemas and tools (no database)', () => {
 				OrderSchemas.createOrder.safeParse({
 					side: 'BUY',
 					amount: value,
-					portfolio: [{ isin: 'A', weight: 100 }],
+					portfolio: [{ isin: 'US0378331005', weight: 100 }],
 				}).success,
 			).toBe(false);
 			expect(
 				OrderSchemas.createOrder.safeParse({
 					side: 'BUY',
 					amount: '100',
-					portfolio: [{ isin: 'A', weight: value }],
+					portfolio: [{ isin: 'US0378331005', weight: value }],
 				}).success,
 			).toBe(false);
 			expect(
 				OrderSchemas.createOrder.safeParse({
 					side: 'BUY',
 					amount: '100',
-					portfolio: [{ isin: 'A', weight: 100, price: value }],
+					portfolio: [{ isin: 'US0378331005', weight: 100, price: value }],
 				}).success,
 			).toBe(false);
 		}
@@ -166,7 +166,7 @@ describe('QA schemas and tools (no database)', () => {
 			OrderSchemas.createOrder.safeParse({
 				side: ' buy ',
 				amount: '100',
-				portfolio: [{ isin: 'A', weight: 100 }],
+				portfolio: [{ isin: 'US0378331005', weight: 100 }],
 			}).success,
 		).toBe(false);
 		expect(OrderSchemas.listQuery.safeParse({ limit: ' 20 ' }).success).toBe(
@@ -181,7 +181,9 @@ describe('QA schemas and tools (no database)', () => {
 		const order = OrderSchemas.createOrder.safeParse({
 			side: 'BUY',
 			amount: '100.00',
-			portfolio: [{ isin: 'AAPL', weight: '100.0000', price: '100.10' }],
+			portfolio: [
+				{ isin: 'US0378331005', weight: '100.0000', price: '100.10' },
+			],
 		});
 		expect(order.success).toBe(true);
 		if (order.success) {
