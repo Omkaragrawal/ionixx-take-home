@@ -19,7 +19,7 @@ import { orderService } from 'services/orderService';
 import { TableName } from 'types/enums/tableName';
 
 const settings = { quantityDecimals: 3, allowInactiveStocks: true };
-const now = DateTime.fromISO('2026-12-07T04:30:00.000Z');
+const now = DateTime.fromISO('2026-12-07T15:00:00.000Z');
 const AAPL = 'US0378331005';
 const INE = 'INE002A01018';
 const INE2 = 'INE009A01021';

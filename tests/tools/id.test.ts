@@ -23,14 +23,14 @@ describe('createId', () => {
 			expect(id.toString()).toMatch(/^1796701500123\d{5}$/);
 		});
 
-		it('T2-02 encodes the exact instant, readable back in UTC or IST', () => {
+		it('T2-02 encodes the exact instant, readable back in UTC or ET', () => {
 			vi.useFakeTimers({ toFake: ['Date'] });
 			vi.setSystemTime(new Date('2026-12-08T03:45:00.123Z'));
 			const id = createId();
 			const dt = DateTime.fromMillis(Number(id / SUFFIX_SCALE));
 			expect(dt.toUTC().toISO()).toBe('2026-12-08T03:45:00.123Z');
-			expect(dt.setZone('Asia/Kolkata').toISO()).toBe(
-				'2026-12-08T09:15:00.123+05:30',
+			expect(dt.setZone('America/New_York').toISO()).toBe(
+				'2026-12-07T22:45:00.123-05:00',
 			);
 		});
 

@@ -23,8 +23,8 @@ const AAPL = 'US0378331005';
 const TSLA = 'US88160R1014';
 const INE = 'INE002A01018';
 
-// Mon 2026-12-07 10:00 IST: NSE is open, so executeAt equals createdAt.
-const OPEN_INSTANT = new Date('2026-12-07T04:30:00.000Z');
+// Mon 2026-12-07 10:00 ET is in session, so executeAt equals createdAt.
+const OPEN_INSTANT = new Date('2026-12-07T15:00:00.000Z');
 
 const app = createApp();
 
@@ -271,7 +271,7 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 		);
 	});
 
-	it('QA-06 enforces the five-paise price tick through the endpoint', async () => {
+	it('QA-06 enforces the 0.05 price tick through the endpoint', async () => {
 		const send = (price: unknown): request.Test =>
 			request(app)
 				.post('/users/42/orders')
@@ -486,9 +486,9 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 	});
 
 	it('QA-15 takes offset boundaries of minus one, zero and past the end', async () => {
-		vi.setSystemTime(new Date('2026-12-07T04:30:00.000Z'));
+		vi.setSystemTime(new Date('2026-12-07T15:00:00.000Z'));
 		await createChallengeOrder('42');
-		vi.setSystemTime(new Date('2026-12-07T05:00:00.000Z'));
+		vi.setSystemTime(new Date('2026-12-07T15:30:00.000Z'));
 		await createChallengeOrder('42');
 
 		const negative = await request(app).get('/users/42/orders?offset=-1');
@@ -500,10 +500,10 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 		expect(zero.status).toBe(200);
 		expect(listBody(zero.body).orders).toHaveLength(2);
 		expect(listBody(zero.body).orders[0].createdAt).toBe(
-			'2026-12-07T05:00:00.000Z',
+			'2026-12-07T15:30:00.000Z',
 		);
 		expect(listBody(zero.body).orders[1].createdAt).toBe(
-			'2026-12-07T04:30:00.000Z',
+			'2026-12-07T15:00:00.000Z',
 		);
 
 		const past = await request(app).get('/users/42/orders?offset=2');
@@ -604,50 +604,50 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 	});
 
 	it('QA-19 schedules the pre-open blink and opens on the exact opening second', async () => {
-		vi.setSystemTime(new Date('2026-12-07T03:44:59.999Z'));
+		vi.setSystemTime(new Date('2026-12-07T14:29:59.999Z'));
 		const before = await request(app)
 			.post('/users/42/orders')
 			.send(challengeBody);
 		expect(before.status).toBe(201);
 		expect(orderBody(before.body).marketOpen).toBe(false);
-		expect(orderBody(before.body).createdAt).toBe('2026-12-07T03:44:59.999Z');
-		expect(orderBody(before.body).executeAt).toBe('2026-12-07T03:45:00.000Z');
+		expect(orderBody(before.body).createdAt).toBe('2026-12-07T14:29:59.999Z');
+		expect(orderBody(before.body).executeAt).toBe('2026-12-07T14:30:00.000Z');
 
-		vi.setSystemTime(new Date('2026-12-07T03:45:00.000Z'));
+		vi.setSystemTime(new Date('2026-12-07T14:30:00.000Z'));
 		const atOpen = await request(app)
 			.post('/users/42/orders')
 			.send(challengeBody);
 		expect(atOpen.status).toBe(201);
 		expect(orderBody(atOpen.body).marketOpen).toBe(true);
-		expect(orderBody(atOpen.body).createdAt).toBe('2026-12-07T03:45:00.000Z');
-		expect(orderBody(atOpen.body).executeAt).toBe('2026-12-07T03:45:00.000Z');
+		expect(orderBody(atOpen.body).createdAt).toBe('2026-12-07T14:30:00.000Z');
+		expect(orderBody(atOpen.body).executeAt).toBe('2026-12-07T14:30:00.000Z');
 	});
 
 	it('QA-20 stays open at the pre-close blink and closes on the exact closing second', async () => {
-		vi.setSystemTime(new Date('2026-12-07T09:59:59.999Z'));
+		vi.setSystemTime(new Date('2026-12-07T20:59:59.999Z'));
 		const before = await request(app)
 			.post('/users/42/orders')
 			.send(challengeBody);
 		expect(before.status).toBe(201);
 		expect(orderBody(before.body).marketOpen).toBe(true);
-		expect(orderBody(before.body).createdAt).toBe('2026-12-07T09:59:59.999Z');
-		expect(orderBody(before.body).executeAt).toBe('2026-12-07T09:59:59.999Z');
+		expect(orderBody(before.body).createdAt).toBe('2026-12-07T20:59:59.999Z');
+		expect(orderBody(before.body).executeAt).toBe('2026-12-07T20:59:59.999Z');
 
-		vi.setSystemTime(new Date('2026-12-07T10:00:00.000Z'));
+		vi.setSystemTime(new Date('2026-12-07T21:00:00.000Z'));
 		const atClose = await request(app)
 			.post('/users/42/orders')
 			.send(challengeBody);
 		expect(atClose.status).toBe(201);
 		expect(orderBody(atClose.body).marketOpen).toBe(false);
-		expect(orderBody(atClose.body).createdAt).toBe('2026-12-07T10:00:00.000Z');
-		expect(orderBody(atClose.body).executeAt).toBe('2026-12-08T03:45:00.000Z');
+		expect(orderBody(atClose.body).createdAt).toBe('2026-12-07T21:00:00.000Z');
+		expect(orderBody(atClose.body).executeAt).toBe('2026-12-08T14:30:00.000Z');
 	});
 
 	it('QA-21 waits for Monday from Friday close, Saturday and Sunday night', async () => {
 		const instants = [
-			'2026-12-11T10:00:00.000Z',
+			'2026-12-11T21:00:00.000Z',
 			'2026-12-12T06:30:00.000Z',
-			'2026-12-13T18:29:00.000Z',
+			'2026-12-14T04:59:00.000Z',
 		];
 		const ids: string[] = [];
 		for (const instant of instants) {
@@ -657,15 +657,15 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 				.send(challengeBody);
 			expect(res.status).toBe(201);
 			expect(orderBody(res.body).marketOpen).toBe(false);
-			expect(orderBody(res.body).executeAt).toBe('2026-12-14T03:45:00.000Z');
+			expect(orderBody(res.body).executeAt).toBe('2026-12-14T14:30:00.000Z');
 			ids.push(orderBody(res.body).orderId);
 		}
-		vi.setSystemTime(new Date('2026-12-14T04:00:00.000Z'));
+		vi.setSystemTime(new Date('2026-12-14T14:45:00.000Z'));
 		for (const id of ids) {
 			const res = await request(app).get(`/users/42/orders/${id}`);
 			expect(res.status).toBe(200);
 			expect(orderBody(res.body).marketOpen).toBe(false);
-			expect(orderBody(res.body).executeAt).toBe('2026-12-14T03:45:00.000Z');
+			expect(orderBody(res.body).executeAt).toBe('2026-12-14T14:30:00.000Z');
 		}
 	});
 
@@ -912,7 +912,7 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 	});
 
 	it('QA-32 lists each order with its own remainder, flag and lines', async () => {
-		vi.setSystemTime(new Date('2026-12-07T04:30:00.000Z'));
+		vi.setSystemTime(new Date('2026-12-07T15:00:00.000Z'));
 		await request(app)
 			.post('/users/42/orders')
 			.send({
@@ -939,7 +939,7 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 		const list = listBody(res.body);
 		expect(list.orders).toHaveLength(2);
 		expect(list.orders[0].marketOpen).toBe(false);
-		expect(list.orders[0].executeAt).toBe('2026-12-14T03:45:00.000Z');
+		expect(list.orders[0].executeAt).toBe('2026-12-14T14:30:00.000Z');
 		expect(list.orders[0].uninvestedRemainder).toBe('0');
 		expect(list.orders[0].lines).toHaveLength(1);
 		expect(list.orders[1].marketOpen).toBe(true);
@@ -1121,7 +1121,7 @@ describe('QA HTTP API (in-memory sqlite)', () => {
 			});
 		expect(res.status).toBe(201);
 		expect(orderBody(res.body).userId).toBe('42');
-		expect(orderBody(res.body).orderId).toMatch(/^1796617800000\d{5}$/);
+		expect(orderBody(res.body).orderId).toMatch(/^1796655600000\d{5}$/);
 		expect(orderBody(res.body).marketOpen).toBe(true);
 		expect(lineOf(orderBody(res.body).lines, AAPL).symbol).toBe('AAPL');
 	});

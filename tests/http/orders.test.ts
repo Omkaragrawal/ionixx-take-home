@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon';
 import request from 'supertest';
 import {
 	afterAll,
@@ -21,8 +22,8 @@ import type { OrderLineResponse, OrderResponse } from 'types/services/order';
 const AAPL = 'US0378331005';
 const TSLA = 'US88160R1014';
 
-// Mon 2026-12-07 10:00 IST: NSE is open, so executeAt equals createdAt.
-const OPEN_INSTANT = new Date('2026-12-07T04:30:00.000Z');
+// Mon 2026-12-07 10:00 ET is in session, so executeAt equals createdAt.
+const OPEN_INSTANT = new Date('2026-12-07T15:00:00.000Z');
 
 // The challenge 60/40 order, amount and weights sent as JSON numbers.
 const challengeBody = {
@@ -107,16 +108,16 @@ describe('orders HTTP API (in-memory sqlite)', () => {
 		expect(res.headers['content-type']).toMatch(/application\/json/);
 		expect(res.headers['x-response-time']).toMatch(/^\d+\.\d{3}ms$/);
 		const order = orderBody(res.body);
-		expect(order.orderId).toMatch(/^1796617800000\d{5}$/);
+		expect(order.orderId).toMatch(/^1796655600000\d{5}$/);
 		expect(order).toMatchObject({
 			userId: '42',
 			side: 'BUY',
 			amount: '100',
 			uninvestedRemainder: '0',
 			quantityPrecision: 3,
-			executeAt: '2026-12-07T04:30:00.000Z',
+			executeAt: '2026-12-07T15:00:00.000Z',
 			marketOpen: true,
-			createdAt: '2026-12-07T04:30:00.000Z',
+			createdAt: '2026-12-07T15:00:00.000Z',
 		});
 		expect(order.lines).toHaveLength(2);
 		expect(lineOf(order.lines, AAPL)).toEqual({
@@ -417,11 +418,11 @@ describe('orders HTTP API (in-memory sqlite)', () => {
 	});
 
 	it('T9-17 pages past the newest order and returns the older two newest-first', async () => {
-		vi.setSystemTime(new Date('2026-12-07T04:30:00.000Z'));
+		vi.setSystemTime(new Date('2026-12-07T15:00:00.000Z'));
 		await createChallengeOrder('42');
-		vi.setSystemTime(new Date('2026-12-07T05:00:00.000Z'));
+		vi.setSystemTime(new Date('2026-12-07T15:30:00.000Z'));
 		await createChallengeOrder('42');
-		vi.setSystemTime(new Date('2026-12-07T05:30:00.000Z'));
+		vi.setSystemTime(new Date('2026-12-07T16:00:00.000Z'));
 		await createChallengeOrder('42');
 		const res = await request(app).get('/users/42/orders?limit=2&offset=1');
 		expect(res.status).toBe(200);
@@ -429,8 +430,8 @@ describe('orders HTTP API (in-memory sqlite)', () => {
 		expect(list.limit).toBe(2);
 		expect(list.offset).toBe(1);
 		expect(list.orders).toHaveLength(2);
-		expect(list.orders[0].createdAt).toBe('2026-12-07T05:00:00.000Z');
-		expect(list.orders[1].createdAt).toBe('2026-12-07T04:30:00.000Z');
+		expect(list.orders[0].createdAt).toBe('2026-12-07T15:30:00.000Z');
+		expect(list.orders[1].createdAt).toBe('2026-12-07T15:00:00.000Z');
 	});
 
 	it('T9-18 falls back to the default page settings for blank limit and offset', async () => {
@@ -658,5 +659,40 @@ describe('orders HTTP API (in-memory sqlite)', () => {
 		expect(lines[0]).toMatch(
 			/^OPTIONS \/users\/42\/orders 204 \d+\.\d{3}ms\n$/,
 		);
+	});
+
+	it('T11-24 creates an order during the New York session', async () => {
+		vi.setSystemTime(
+			DateTime.fromISO('2026-12-07T15:00:00.000Z', { zone: 'utc' }).toJSDate(),
+		);
+		const res = await request(app).post('/users/42/orders').send(challengeBody);
+		expect(res.status).toBe(201);
+		const order = orderBody(res.body);
+		expect(order.orderId).toMatch(/^1796655600000\d{5}$/);
+		expect(order).toMatchObject({
+			marketOpen: true,
+			createdAt: '2026-12-07T15:00:00.000Z',
+			executeAt: '2026-12-07T15:00:00.000Z',
+		});
+	});
+
+	it('T11-42 preserves the spring DST execution time through create and read', async () => {
+		vi.setSystemTime(
+			DateTime.fromISO('2026-03-06T21:00:00.000Z', { zone: 'utc' }).toJSDate(),
+		);
+		const expected = {
+			marketOpen: false,
+			createdAt: '2026-03-06T21:00:00.000Z',
+			executeAt: '2026-03-09T13:30:00.000Z',
+		};
+		const created = await request(app)
+			.post('/users/42/orders')
+			.send(challengeBody);
+		expect(created.status).toBe(201);
+		const order = orderBody(created.body);
+		expect(order).toMatchObject(expected);
+		const read = await request(app).get(`/users/42/orders/${order.orderId}`);
+		expect(read.status).toBe(200);
+		expect(orderBody(read.body)).toMatchObject(expected);
 	});
 });
