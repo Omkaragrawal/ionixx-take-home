@@ -6,7 +6,7 @@ The service is built in explicit layers: `router -> controller -> service -> rep
 over Knex. Each layer has one job, which keeps HTTP concerns out of the business logic
 and database concerns out of the service.
 
-The two pieces of real logic, the portfolio split and the NSE execution window, are
+The two pieces of real logic, the portfolio split and the NYSE execution window, are
 written as pure functions in `src/tools/` (`splitOrder`, `getExecutionWindow`). They take
 plain inputs and return plain results, so they can be unit-tested directly, without HTTP
 or a database, before any wiring exists.
@@ -28,12 +28,15 @@ the smallest code to make it pass.
 
 ## 2. What assumptions did you make?
 
-1. The market is the NSE, modelled in `Asia/Kolkata` (IST), open Monday to Friday from
-   09:15 (inclusive) to 15:30 (exclusive). There is no holiday calendar; only weekends are
-   treated as closed.
-2. All amounts are in INR, and an unknown or unpriced stock uses a default listed price of
-   `₹100`. The original brief's worked example used USD with a fixed `$100` price; this
-   submission uses INR and the NSE instead.
+1. The market is the NYSE, in `America/New_York` (ET). It uses the regular
+   session only, from 09:30 (inclusive) to 16:00 (exclusive) on trading days.
+   The calendar computes today's 10 holiday rules for every year from 1583 to
+   9999, with no historical holiday changes. It observes fixed-date Saturday
+   holidays on Friday and Sunday holidays on Monday. A Saturday New Year's Day
+   leaves the preceding Friday open. Early closes and unscheduled closures are
+   outside the model.
+2. All amounts are in USD. An unknown or unpriced stock uses a default listed
+   price of $100. Prices supplied on an order deliberately use a `0.05` tick.
 3. A `SELL` order splits exactly like a `BUY` order, and there is no check that the user
    holds the shares being sold.
 4. A price sent on a line is used for that order, but it never updates the stock's stored
@@ -65,7 +68,7 @@ All arithmetic uses `bignumber.js` and is exact. The storage is not exact: the
 Postgres), which holds about 15 to 17 significant digits. For the values this service
 handles that is enough, and reads are rounded back to each column's scale, so a stored
 `33.327` reads back as `"33.327"` and not `"33.327000000000005"`. The accepted trade-off is
-possible precision loss on extreme values, for example very large amounts carrying paise,
+possible precision loss on extreme values, for example very large amounts carrying cents,
 or 7-decimal quantities on large orders. The fix, if that ever matters, is to store these
 columns as text or exact decimal strings and convert with `bignumber.js` at the repository
 boundary.
@@ -92,8 +95,11 @@ innermost first, so every failure is traceable from its code alone.
    against the `userId` it acts for, instead of trusting the path.
 2. Accept an `Idempotency-Key` header on `POST`, so a retried order is not placed twice.
 3. Rate-limit requests per partner.
-4. Replace the weekday-only model with a real NSE holiday calendar, and settlement rules,
-   for the execution window.
+4. Add early closes at 13:00 ET on the day after Thanksgiving, July 3 and
+   December 24 when they are trading days. Add a way to record unscheduled
+   closures and add settlement rules. `nyse-holidays` is an alternative to the
+   computed calendar. Its last release was in May 2022, it uses `dayjs`, and it
+   does not cover early closes.
 5. Move the decimal columns to text or exact-decimal storage, so there is no float round
    trip. The arithmetic is already exact; only storage loses precision today.
 6. Run managed Postgres, and apply migrations through CI rather than on every boot.
@@ -102,6 +108,15 @@ innermost first, so every failure is traceable from its code alone.
 9. Set explicit body-size and request-timeout limits for production load.
 10. Load database credentials and keys from a secrets manager instead of plain environment
     variables.
+
+### Switching the tick to 0.01
+
+1. Set `PRICE_TICK` in `src/types/constants/order.ts:15` to `'0.01'`. The
+   database already stores cents in `decimal(17,4)`.
+2. Update T4-14 in `tests/schemas/orderSchemas.test.ts:82`, QA-06 in
+   `tests/qa/qa.http.test.ts:275` and QA-07 in
+   `tests/qa/qa.modules.test.ts:52`. Prices such as `2450.03` become valid.
+3. Update the price tick rule in `README.md` and `ANSWERS.md`. Revise the README example "Price outside the 0.05 tick" because `190.12` becomes valid.
 
 ## 5. If you've used LLMs to solve the challenge, describe how and where you've used it and how did it help you in tackling the challenge? Provide specific examples and details
 

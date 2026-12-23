@@ -122,7 +122,7 @@ const orderParams = z.object({
 
 // A blank query value ('') means unset, so the default applies. Without this,
 // '' would fail the digits-only check instead of defaulting (and the old
-// z.coerce.number('') === 0 trap, see src/MISTAKES.md, is avoided).
+// z.coerce.number('') === 0 trap is avoided).
 const blankToUndefined = (value: unknown): unknown =>
 	typeof value === 'string' && value.trim() === '' ? undefined : value;
 

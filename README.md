@@ -6,8 +6,8 @@
 > [ANSWERS.md](ANSWERS.md) (question 5) describes how I worked.
 
 A small Express 5 + TypeScript HTTP service that splits a partner's model-portfolio
-order (BUY or SELL, an INR amount) into per-stock amounts and share quantities, says
-when to execute it on the NSE, and returns order history. It runs on Knex over SQLite
+order (BUY or SELL, a USD amount) into per-stock amounts and share quantities, says
+when to execute it on the NYSE, and returns order history. It runs on Knex over SQLite
 (in-memory by default) or Postgres. There is no build step: the TypeScript runs
 directly with `tsx`.
 
@@ -55,8 +55,7 @@ whitespace-only value counts as unset, so its default applies.
 
 On every boot the app runs `migrate.latest()` and then an idempotent `seed.run()`. The
 seed inserts two reference stocks, `AAPL` (`US0378331005`) and `TSLA` (`US88160R1014`),
-each at the default listed price `100`. Running the seed again never duplicates or resets
-a row.
+each at the default listed price of $100. Running the seed again leaves existing rows intact.
 
 The default database is in memory and does not survive a restart. With `DB_CLIENT=sqlite`
 (the default) and `SQLITE_FILE` unset or blank, the database lives in memory (`:memory:`)
@@ -72,38 +71,60 @@ in place (nothing is deployed), so an already-migrated file or Postgres database
 npm run db:reset   # rolls everything back, then re-runs migrations and the seed
 ```
 
+## Market hours and holidays
+
+The New York Stock Exchange (NYSE) session runs from 09:30 (inclusive) to 16:00
+(exclusive) Eastern Time (ET, `America/New_York`) on Trading Days. A Trading Day
+is a weekday when the market is open. Orders received during the session can
+execute immediately. Orders received outside the session wait for the next
+Trading Day opening at 09:30 ET. Before the open on a Trading Day, that means
+09:30 ET the same morning.
+
+The calendar applies these 10 holiday rules for years 1583 to 9999.
+
+- New Year's Day (January 1)
+- Martin Luther King Jr. Day (third Monday in January)
+- Washington's Birthday (third Monday in February)
+- Good Friday
+- Memorial Day (last Monday in May)
+- Juneteenth (June 19)
+- Independence Day (July 4)
+- Labor Day (first Monday in September)
+- Thanksgiving (fourth Thursday in November)
+- Christmas (December 25)
+
+The market observes fixed-date holidays that fall on Saturday on the preceding
+Friday and holidays that fall on Sunday on the following Monday. When New Year's
+Day falls on Saturday, the preceding Friday remains a Trading Day. The calendar
+covers regular sessions only and omits early closes and unscheduled closures.
+
 ## API
 
-Base URL in the examples is `http://localhost:3000`. All amounts are in INR.
+Base URL in the examples is `http://localhost:3000`. All amounts are in USD.
+The recorded orders were placed before the December 23, 2026 session and have an
+execution time of 09:30 ET that day (`2026-12-23T14:30:00.000Z` in the API).
 
 ### Create an order
 
 ```bash
-curl -i -X POST http://localhost:3000/users/42/orders \
+curl -X POST http://localhost:3000/users/42/orders \
   -H 'Content-Type: application/json' \
-  -d '{
-    "side": "BUY",
-    "amount": 100,
-    "portfolio": [
-      { "isin": "US0378331005", "weight": 60 },
-      { "isin": "US88160R1014", "weight": 40 }
-    ]
-  }'
+  -d '{"side":"BUY","amount":100,"portfolio":[{"isin":"US0378331005","weight":60},{"isin":"US88160R1014","weight":40}]}'
 ```
 
-Responds `201 Created` with the order receipt:
+Responds `201 Created`.
 
 ```json
 {
-	"orderId": "179661780000012345",
+	"orderId": "179803052236617972",
 	"userId": "42",
 	"side": "BUY",
 	"amount": "100",
 	"uninvestedRemainder": "0",
 	"quantityPrecision": 3,
-	"executeAt": "2026-12-07T04:30:00.000Z",
-	"marketOpen": true,
-	"createdAt": "2026-12-07T04:30:00.000Z",
+	"executeAt": "2026-12-23T14:30:00.000Z",
+	"marketOpen": false,
+	"createdAt": "2026-12-23T12:55:22.359Z",
 	"lines": [
 		{
 			"isin": "US0378331005",
@@ -127,31 +148,253 @@ Responds `201 Created` with the order receipt:
 }
 ```
 
+### Create a sell order
+
+This order sells $100 across AAPL (60%) and TSLA (40%).
+
+```bash
+curl -X POST http://localhost:3000/users/42/orders \
+  -H 'Content-Type: application/json' \
+  -d '{"side":"SELL","amount":100,"portfolio":[{"isin":"US0378331005","weight":60},{"isin":"US88160R1014","weight":40}]}'
+```
+
+Responds `201 Created`.
+
+```json
+{
+	"orderId": "179803052269450817",
+	"userId": "42",
+	"side": "SELL",
+	"amount": "100",
+	"uninvestedRemainder": "0",
+	"quantityPrecision": 3,
+	"executeAt": "2026-12-23T14:30:00.000Z",
+	"marketOpen": false,
+	"createdAt": "2026-12-23T12:55:22.690Z",
+	"lines": [
+		{
+			"isin": "US0378331005",
+			"symbol": "AAPL",
+			"weight": "60",
+			"price": "100",
+			"targetAmount": "60",
+			"amount": "60",
+			"quantity": "0.600"
+		},
+		{
+			"isin": "US88160R1014",
+			"symbol": "TSLA",
+			"weight": "40",
+			"price": "100",
+			"targetAmount": "40",
+			"amount": "40",
+			"quantity": "0.400"
+		}
+	]
+}
+```
+
+### Create an order with a price override
+
+This order uses $190.15 as the price for AAPL.
+
+```bash
+curl -X POST http://localhost:3000/users/42/orders \
+  -H 'Content-Type: application/json' \
+  -d '{"side":"BUY","amount":1000,"portfolio":[{"isin":"US0378331005","weight":60,"price":190.15},{"isin":"US88160R1014","weight":40}]}'
+```
+
+Responds `201 Created`.
+
+```json
+{
+	"orderId": "179803052283113041",
+	"userId": "42",
+	"side": "BUY",
+	"amount": "1000",
+	"uninvestedRemainder": "0.07675",
+	"quantityPrecision": 3,
+	"executeAt": "2026-12-23T14:30:00.000Z",
+	"marketOpen": false,
+	"createdAt": "2026-12-23T12:55:22.829Z",
+	"lines": [
+		{
+			"isin": "US0378331005",
+			"symbol": "AAPL",
+			"weight": "60",
+			"price": "190.15",
+			"targetAmount": "600",
+			"amount": "599.92325",
+			"quantity": "3.155"
+		},
+		{
+			"isin": "US88160R1014",
+			"symbol": "TSLA",
+			"weight": "40",
+			"price": "100",
+			"targetAmount": "400",
+			"amount": "400",
+			"quantity": "4.000"
+		}
+	]
+}
+```
+
 ### List a user's orders
+
+The list returns orders newest first.
 
 ```bash
 curl 'http://localhost:3000/users/42/orders?limit=20&offset=0'
 ```
 
-Responds `200 OK` with the user's orders, newest first, each the same `Order` object as
-above:
+Responds `200 OK`.
 
-```text
+```json
 {
-  "orders": [ <Order>, <Order>, ... ],
-  "limit": 20,
-  "offset": 0
+	"orders": [
+		{
+			"orderId": "179803052283113041",
+			"userId": "42",
+			"side": "BUY",
+			"amount": "1000",
+			"uninvestedRemainder": "0.07675",
+			"quantityPrecision": 3,
+			"executeAt": "2026-12-23T14:30:00.000Z",
+			"marketOpen": false,
+			"createdAt": "2026-12-23T12:55:22.829Z",
+			"lines": [
+				{
+					"isin": "US0378331005",
+					"symbol": "AAPL",
+					"weight": "60",
+					"price": "190.15",
+					"targetAmount": "600",
+					"amount": "599.92325",
+					"quantity": "3.155"
+				},
+				{
+					"isin": "US88160R1014",
+					"symbol": "TSLA",
+					"weight": "40",
+					"price": "100",
+					"targetAmount": "400",
+					"amount": "400",
+					"quantity": "4.000"
+				}
+			]
+		},
+		{
+			"orderId": "179803052269450817",
+			"userId": "42",
+			"side": "SELL",
+			"amount": "100",
+			"uninvestedRemainder": "0",
+			"quantityPrecision": 3,
+			"executeAt": "2026-12-23T14:30:00.000Z",
+			"marketOpen": false,
+			"createdAt": "2026-12-23T12:55:22.690Z",
+			"lines": [
+				{
+					"isin": "US0378331005",
+					"symbol": "AAPL",
+					"weight": "60",
+					"price": "100",
+					"targetAmount": "60",
+					"amount": "60",
+					"quantity": "0.600"
+				},
+				{
+					"isin": "US88160R1014",
+					"symbol": "TSLA",
+					"weight": "40",
+					"price": "100",
+					"targetAmount": "40",
+					"amount": "40",
+					"quantity": "0.400"
+				}
+			]
+		},
+		{
+			"orderId": "179803052236617972",
+			"userId": "42",
+			"side": "BUY",
+			"amount": "100",
+			"uninvestedRemainder": "0",
+			"quantityPrecision": 3,
+			"executeAt": "2026-12-23T14:30:00.000Z",
+			"marketOpen": false,
+			"createdAt": "2026-12-23T12:55:22.359Z",
+			"lines": [
+				{
+					"isin": "US0378331005",
+					"symbol": "AAPL",
+					"weight": "60",
+					"price": "100",
+					"targetAmount": "60",
+					"amount": "60",
+					"quantity": "0.600"
+				},
+				{
+					"isin": "US88160R1014",
+					"symbol": "TSLA",
+					"weight": "40",
+					"price": "100",
+					"targetAmount": "40",
+					"amount": "40",
+					"quantity": "0.400"
+				}
+			]
+		}
+	],
+	"limit": 20,
+	"offset": 0
 }
 ```
 
 ### Get one order
 
+The endpoint returns `404` if the order does not exist or belongs to another user.
+
 ```bash
-curl http://localhost:3000/users/42/orders/179661780000012345
+curl http://localhost:3000/users/42/orders/179803052236617972
 ```
 
-Responds `200 OK` with the single `Order` object (same shape as the create response), or
-`404` if it does not exist or belongs to another user.
+Responds `200 OK`.
+
+```json
+{
+	"orderId": "179803052236617972",
+	"userId": "42",
+	"side": "BUY",
+	"amount": "100",
+	"uninvestedRemainder": "0",
+	"quantityPrecision": 3,
+	"executeAt": "2026-12-23T14:30:00.000Z",
+	"marketOpen": false,
+	"createdAt": "2026-12-23T12:55:22.359Z",
+	"lines": [
+		{
+			"isin": "US0378331005",
+			"symbol": "AAPL",
+			"weight": "60",
+			"price": "100",
+			"targetAmount": "60",
+			"amount": "60",
+			"quantity": "0.600"
+		},
+		{
+			"isin": "US88160R1014",
+			"symbol": "TSLA",
+			"weight": "40",
+			"price": "100",
+			"targetAmount": "40",
+			"amount": "40",
+			"quantity": "0.400"
+		}
+	]
+}
+```
 
 ### Response field types
 
@@ -164,8 +407,17 @@ in `Z`. In an error response, `status` is a JSON number.
 
 ### Errors
 
-Errors use RFC 9457 `application/problem+json`, with an extra `code` field. For example,
-an order whose weights do not sum to 100 is rejected before it reaches the controller:
+Errors use RFC 9457 `application/problem+json` with an extra `code` field.
+
+#### Weights that do not add up to 100
+
+```bash
+curl -X POST http://localhost:3000/users/42/orders \
+  -H 'Content-Type: application/json' \
+  -d '{"side":"BUY","amount":100,"portfolio":[{"isin":"US0378331005","weight":60},{"isin":"US88160R1014","weight":39}]}'
+```
+
+Responds `400 Bad Request`.
 
 ```json
 {
@@ -181,6 +433,54 @@ an order whose weights do not sum to 100 is rejected before it reaches the contr
 }
 ```
 
+#### Price outside the 0.05 tick
+
+```bash
+curl -X POST http://localhost:3000/users/42/orders \
+  -H 'Content-Type: application/json' \
+  -d '{"side":"BUY","amount":100,"portfolio":[{"isin":"US0378331005","weight":100,"price":190.12}]}'
+```
+
+Responds `400 Bad Request`.
+
+```json
+{
+	"type": "about:blank",
+	"title": "Bad Request",
+	"status": 400,
+	"instance": "/users/42/orders",
+	"code": "OS-0000-0000-0000-002",
+	"errors": {
+		"formErrors": [],
+		"fieldErrors": { "portfolio": ["Must be a multiple of the tick size"] }
+	}
+}
+```
+
+#### Invalid ISIN
+
+```bash
+curl -X POST http://localhost:3000/users/42/orders \
+  -H 'Content-Type: application/json' \
+  -d '{"side":"BUY","amount":100,"portfolio":[{"isin":"US0378331006","weight":100}]}'
+```
+
+Responds `400 Bad Request`.
+
+```json
+{
+	"type": "about:blank",
+	"title": "Bad Request",
+	"status": 400,
+	"instance": "/users/42/orders",
+	"code": "OS-0000-0000-0000-002",
+	"errors": {
+		"formErrors": [],
+		"fieldErrors": { "portfolio": ["Invalid ISIN"] }
+	}
+}
+```
+
 `detail`, `errors` and other optional keys are omitted when they are empty.
 
 The `code` field reads `OS-<controller>-<service>-<repository>-<error>`. Each layer fills
@@ -191,15 +491,16 @@ own param check is `OS-OR01-0000-0000-002`.
 
 Each request failure returns a status and a `code`:
 
-| Status | Meaning               | `code` ends | When                                                                         |
-| ------ | --------------------- | ----------- | ---------------------------------------------------------------------------- |
-| `400`  | Bad Request           | `-002`      | Request body, params or query fail validation (`errors` carries the detail). |
-| `400`  | Bad Request           | `-003`      | The request body is not valid JSON.                                          |
-| `404`  | Not Found             | `-001`      | No such route or HTTP method.                                                |
-| `404`  | Not Found             | `-005`      | The order does not exist, or belongs to another user (nothing is leaked).    |
-| `413`  | Content Too Large     | `-004`      | The body is over the 100 KB `express.json()` limit.                          |
-| `422`  | Unprocessable Content | `-006`      | A known inactive stock is included while `ALLOW_INACTIVE_STOCKS=false`.      |
-| `422`  | Unprocessable Content | `-007`      | Every line rounds down to 0 shares (the amount is too small to buy any).     |
+| Status | Meaning               | `code` ends | When                                                                                                   |
+| ------ | --------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `400`  | Bad Request           | `-002`      | Request body, params or query fail validation (`errors` carries the detail).                           |
+| `400`  | Bad Request           | `-003`      | The request body is not valid JSON.                                                                    |
+| `404`  | Not Found             | `-001`      | No such route or HTTP method.                                                                          |
+| `404`  | Not Found             | `-005`      | The order does not exist, or belongs to another user (nothing is leaked).                              |
+| `413`  | Content Too Large     | `-004`      | The body is over the 100 KB `express.json()` limit.                                                    |
+| `422`  | Unprocessable Content | `-006`      | A known inactive stock is included while `ALLOW_INACTIVE_STOCKS=false`.                                |
+| `422`  | Unprocessable Content | `-007`      | Every line rounds down to 0 shares (the amount is too small to buy any).                               |
+| `500`  | Internal Server Error | `-008`      | An invalid year or date reached the market calendar. This is a server fault that no request can cause. |
 
 A `500` logs its cause to the console and returns a problem card that does not include it.
 
@@ -215,22 +516,29 @@ A `500` logs its cause to the console and returns a problem card that does not i
   rejected for having too many decimal places, rather than being rounded.
 - `weight`: greater than 0, at most 100, at most 4 decimal places. All weights in a
   portfolio must sum to exactly 100.
-- `price` (optional, per line): greater than 0, at most `1000000000000`, and a multiple of
-  `0.05`.
-- `isin`: trimmed and uppercased, then 1 to 50 characters. There is no ISIN format check,
-  and a duplicate ISIN within one portfolio is rejected.
+- A `price` (optional, per line) must be greater than 0, at most `1000000000000`,
+  and a multiple of `0.05`. The service deliberately uses this tick and rejects
+  prices like `190.12`. See [ANSWERS.md](ANSWERS.md) for switching to `0.01`.
+- The service trims and uppercases `isin`. The result must match
+  `^[A-Z]{2}[A-Z0-9]{9}[0-9]$` and pass the Luhn check digit calculation, which
+  converts letters to two digits from `A = 10` through `Z = 35`. Any country
+  prefix is accepted. An invalid value gets a `400` with an `Invalid ISIN` issue
+  at `portfolio[i].isin`. The response groups the issue under `portfolio`.
+  Duplicate ISINs in one portfolio are rejected.
 - `portfolio`: at least 1 line. There is no maximum line count; the 100 KB
   `express.json()` body limit is the bound, and exceeding it returns `413`.
 - List query: `limit` is an integer 1 to 100 (default 20) and `offset` an integer 0 or
   more (default 0). A blank value falls back to the default.
+- Unknown fields return `400` (`VALIDATION_FAILED`) in the order body, in each
+  portfolio line and in the list query. `GET` for a single order ignores unknown
+  query keys.
 
 ## Features
 
 - BUY and SELL split the same way. There is no check that the user holds the shares to
   sell.
-- If a line sends a `price`, that price is used for the order; otherwise the stock's stored
-  listed price applies (the default is `100`). A price sent on a line does not change the
-  stored price.
+- Each line uses the supplied `price` or the stock's listed price. The default
+  listed price is `100` USD. A supplied price applies only to that order.
 - `QUANTITY_DECIMALS` (0 to 8, default 3) sets how many decimal places a quantity may have.
   Quantities are always rounded down, and the leftover money is reported as
   `uninvestedRemainder`.
@@ -251,21 +559,21 @@ A `500` logs its cause to the console and returns a problem card that does not i
 
 ### Runtime (`dependencies`)
 
-| Package          | Why it is here                                                          |
-| ---------------- | ----------------------------------------------------------------------- |
-| `better-sqlite3` | SQLite driver for Knex, the default (in-memory or file) database.       |
-| `bignumber.js`   | Exact decimal arithmetic for money, weights, prices and quantities.     |
-| `compression`    | Gzip/deflate compression of responses.                                  |
-| `cors`           | Sets CORS headers so browser clients on other origins can call the API. |
-| `express`        | HTTP server and routing (Express 5).                                    |
-| `helmet`         | Security-related HTTP response headers.                                 |
-| `knex`           | SQL query builder, migrations and seeds (SQLite or Postgres).           |
-| `luxon`          | Time-zone-aware date and time for the NSE execution window.             |
-| `morgan`         | Request logging to the console.                                         |
-| `nanoid`         | Random digit suffix used to build generated bigint ids.                 |
-| `pg`             | PostgreSQL driver for Knex when `DB_CLIENT=pg`.                         |
-| `response-time`  | Adds the `X-Response-Time` header.                                      |
-| `zod`            | Request and environment validation and parsing.                         |
+| Package          | Why it is here                                                                                                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `better-sqlite3` | SQLite driver for Knex. Pinned to `^12.11.1` because its install downloads a prebuilt binary. Version 13.x compiles from source during `npm ci` and requires a C++ toolchain. On Windows, that means Visual Studio C++ and a Windows SDK. |
+| `bignumber.js`   | Exact decimal arithmetic for money, weights, prices and quantities.                                                                                                                                                                       |
+| `compression`    | Gzip/deflate compression of responses.                                                                                                                                                                                                    |
+| `cors`           | Sets CORS headers so browser clients on other origins can call the API.                                                                                                                                                                   |
+| `express`        | HTTP server and routing (Express 5).                                                                                                                                                                                                      |
+| `helmet`         | Security-related HTTP response headers.                                                                                                                                                                                                   |
+| `knex`           | SQL query builder, migrations and seeds (SQLite or Postgres).                                                                                                                                                                             |
+| `luxon`          | Time-zone-aware date and time for the NYSE execution window.                                                                                                                                                                              |
+| `morgan`         | Request logging to the console.                                                                                                                                                                                                           |
+| `nanoid`         | Random digit suffix used to build generated bigint ids.                                                                                                                                                                                   |
+| `pg`             | PostgreSQL driver for Knex when `DB_CLIENT=pg`.                                                                                                                                                                                           |
+| `response-time`  | Adds the `X-Response-Time` header.                                                                                                                                                                                                        |
+| `zod`            | Request and environment validation and parsing.                                                                                                                                                                                           |
 
 ### Development (`devDependencies`)
 
