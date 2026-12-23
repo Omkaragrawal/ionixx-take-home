@@ -13,10 +13,10 @@ directly with `tsx`.
 
 ## Requirements
 
-- Node.js `>= 26.14.0`. The app runs through `tsx`, while the Knex CLI, which loads
-  `knexfile.ts`, the migrations and the seeds, relies on Node's native TypeScript
-  type-stripping (see `package.json` `engines`).
-- npm `>= 11.21.3`.
+- Node.js 22, 24 or 26 (`>=22.22.1`), tested on 22 and 26. The app uses `tsx`.
+  The Knex CLI relies on Node's native TypeScript type-stripping to load
+  `knexfile.ts`, migrations and seeds. It has been on by default since Node 22.18.
+- npm `>=10`.
 
 ## Setup and running
 

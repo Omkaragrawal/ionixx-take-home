@@ -42,6 +42,7 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"allowScripts": {
+		"better-sqlite3@12.11.1": true,
 		"esbuild@0.28.2": true
 	},
 	"config": {
@@ -50,7 +51,7 @@
 		}
 	},
 	"dependencies": {
-		"better-sqlite3": "^13.2.0",
+		"better-sqlite3": "^12.11.1",
 		"bignumber.js": "^11.1.5",
 		"compression": "^1.8.2",
 		"cors": "^2.8.6",
@@ -97,13 +98,13 @@
 		"vitest": "^5.1.2"
 	},
 	"engines": {
-		"node": ">=26.14.0",
-		"npm": ">=11.21.3"
+		"node": ">=22.22.1",
+		"npm": ">=10"
 	},
 	"devEngines": {
 		"packageManager": {
 			"name": "npm",
-			"version": "^11.20.0",
+			"version": ">=10",
 			"onFail": "error"
 		}
 	}
