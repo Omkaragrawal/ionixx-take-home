@@ -103,16 +103,16 @@ describe('QA schemas and tools (no database)', () => {
 
 	it('QA-22 handles the Friday pre-close blink and Sunday night in the helper', () => {
 		const friday = getExecutionWindow(
-			DateTime.fromISO('2026-12-11T09:59:59.999Z', { zone: 'utc' }),
+			DateTime.fromISO('2026-12-11T20:59:59.999Z', { zone: 'utc' }),
 		);
 		expect(friday.marketOpen).toBe(true);
-		expect(friday.executeAt.toJSON()).toBe('2026-12-11T09:59:59.999Z');
+		expect(friday.executeAt.toJSON()).toBe('2026-12-11T20:59:59.999Z');
 
 		const sunday = getExecutionWindow(
-			DateTime.fromISO('2026-12-13T18:29:00.000Z', { zone: 'utc' }),
+			DateTime.fromISO('2026-12-14T04:59:00.000Z', { zone: 'utc' }),
 		);
 		expect(sunday.marketOpen).toBe(false);
-		expect(sunday.executeAt.toJSON()).toBe('2026-12-14T03:45:00.000Z');
+		expect(sunday.executeAt.toJSON()).toBe('2026-12-14T14:30:00.000Z');
 	});
 
 	it('QA-51 returns an empty list for zero ids and one 18-digit id for one', () => {

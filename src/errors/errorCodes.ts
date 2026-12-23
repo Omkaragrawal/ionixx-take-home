@@ -14,4 +14,9 @@ export const ErrorCodes = {
 		title: 'Unprocessable Content',
 		status: 422,
 	},
+	INVALID_MARKET_DATE: {
+		code: '008',
+		title: 'Internal Server Error',
+		status: 500,
+	},
 } as const satisfies Record<string, ErrorCode>;

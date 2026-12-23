@@ -22,7 +22,7 @@ import { TableName } from 'types/enums/tableName';
 import type { OrderLineResponse, OrderResponse } from 'types/services/order';
 
 const settings = { quantityDecimals: 3, allowInactiveStocks: true };
-const now = DateTime.fromISO('2026-12-07T04:30:00.000Z');
+const now = DateTime.fromISO('2026-12-07T15:00:00.000Z');
 const AAPL = 'US0378331005';
 const TSLA = 'US88160R1014';
 const INE = 'INE002A01018';
@@ -105,8 +105,8 @@ describe('order service (in-memory sqlite)', () => {
 		expect(res.uninvestedRemainder).toBe('0');
 		expect(res.quantityPrecision).toBe(3);
 		expect(res.marketOpen).toBe(true);
-		expect(res.executeAt).toBe('2026-12-07T04:30:00.000Z');
-		expect(res.createdAt).toBe('2026-12-07T04:30:00.000Z');
+		expect(res.executeAt).toBe('2026-12-07T15:00:00.000Z');
+		expect(res.createdAt).toBe('2026-12-07T15:00:00.000Z');
 		expect(res.lines).toHaveLength(2);
 		expect(lineOf(res, AAPL)).toEqual({
 			isin: AAPL,
@@ -293,7 +293,7 @@ describe('order service (in-memory sqlite)', () => {
 		);
 		expect(res.marketOpen).toBe(false);
 		expect(res.createdAt).toBe('2026-12-12T06:30:00.000Z');
-		expect(res.executeAt).toBe('2026-12-14T03:45:00.000Z');
+		expect(res.executeAt).toBe('2026-12-14T14:30:00.000Z');
 	});
 
 	it('T8-09 lists orders newest first with their lines nested', async () => {
@@ -315,7 +315,7 @@ describe('order service (in-memory sqlite)', () => {
 				portfolio: [{ isin: TSLA, weight: new BigNumber('100') }],
 			},
 			settings,
-			DateTime.fromISO('2026-12-07T05:00:00.000Z'),
+			DateTime.fromISO('2026-12-07T15:30:00.000Z'),
 		);
 		const isinByOrderId = new Map([
 			[first.orderId, AAPL],
@@ -323,8 +323,8 @@ describe('order service (in-memory sqlite)', () => {
 		]);
 		const res = await orderService.listOrders('42', { limit: 10, offset: 0 });
 		expect(res).toHaveLength(2);
-		expect(res[0].createdAt).toBe('2026-12-07T05:00:00.000Z');
-		expect(res[1].createdAt).toBe('2026-12-07T04:30:00.000Z');
+		expect(res[0].createdAt).toBe('2026-12-07T15:30:00.000Z');
+		expect(res[1].createdAt).toBe('2026-12-07T15:00:00.000Z');
 		for (const order of res) {
 			expect(order.lines).toHaveLength(1);
 			expect(order.lines[0].isin).toBe(isinByOrderId.get(order.orderId));
@@ -566,11 +566,11 @@ describe('order service (in-memory sqlite)', () => {
 				portfolio: [{ isin: AAPL, weight: new BigNumber('100') }],
 			},
 			settings,
-			DateTime.fromISO('2026-12-07T03:45:00.000Z'),
+			DateTime.fromISO('2026-12-07T14:30:00.000Z'),
 		);
 		expect(res.marketOpen).toBe(true);
-		expect(res.createdAt).toBe('2026-12-07T03:45:00.000Z');
-		expect(res.executeAt).toBe('2026-12-07T03:45:00.000Z');
+		expect(res.createdAt).toBe('2026-12-07T14:30:00.000Z');
+		expect(res.executeAt).toBe('2026-12-07T14:30:00.000Z');
 	});
 
 	it('T8-19 treats the exact close instant as closed and waits for the next day', async () => {
@@ -582,11 +582,11 @@ describe('order service (in-memory sqlite)', () => {
 				portfolio: [{ isin: AAPL, weight: new BigNumber('100') }],
 			},
 			settings,
-			DateTime.fromISO('2026-12-07T10:00:00.000Z'),
+			DateTime.fromISO('2026-12-07T21:00:00.000Z'),
 		);
 		expect(res.marketOpen).toBe(false);
-		expect(res.createdAt).toBe('2026-12-07T10:00:00.000Z');
-		expect(res.executeAt).toBe('2026-12-08T03:45:00.000Z');
+		expect(res.createdAt).toBe('2026-12-07T21:00:00.000Z');
+		expect(res.executeAt).toBe('2026-12-08T14:30:00.000Z');
 	});
 
 	it('T8-20 drops trailing zeros on money but keeps quantity precision', async () => {
@@ -651,18 +651,18 @@ describe('order service (in-memory sqlite)', () => {
 			throw new Error('order not found');
 		}
 		const reps: (Date | number | string)[] = [
-			DateTime.fromISO('2026-12-07T04:30:00.000Z').toJSDate(),
-			1796617800000,
-			'2026-12-07T04:30:00.000Z',
-			'2026-12-07 04:30:00',
+			DateTime.fromISO('2026-12-07T15:00:00.000Z').toJSDate(),
+			1796655600000,
+			'2026-12-07T15:00:00.000Z',
+			'2026-12-07 15:00:00',
 		];
 		for (const rep of reps) {
 			const spy = vi
 				.spyOn(orderRepository, 'findById')
 				.mockResolvedValue({ ...real, execute_at: rep, created_at: rep });
 			const res = await orderService.getOrder('42', id);
-			expect(res.executeAt).toBe('2026-12-07T04:30:00.000Z');
-			expect(res.createdAt).toBe('2026-12-07T04:30:00.000Z');
+			expect(res.executeAt).toBe('2026-12-07T15:00:00.000Z');
+			expect(res.createdAt).toBe('2026-12-07T15:00:00.000Z');
 			expect(res.marketOpen).toBe(true);
 			spy.mockRestore();
 		}
@@ -738,7 +738,7 @@ describe('order service (in-memory sqlite)', () => {
 				],
 			},
 			settings,
-			DateTime.fromISO('2026-12-07T05:00:00.000Z'),
+			DateTime.fromISO('2026-12-07T15:30:00.000Z'),
 		);
 		await orderService.placeOrder(
 			'42',
@@ -748,16 +748,16 @@ describe('order service (in-memory sqlite)', () => {
 				portfolio: [{ isin: TSLA, weight: new BigNumber('100') }],
 			},
 			settings,
-			DateTime.fromISO('2026-12-07T05:30:00.000Z'),
+			DateTime.fromISO('2026-12-07T16:00:00.000Z'),
 		);
 		const res = await orderService.listOrders('42', { limit: 2, offset: 1 });
 		expect(res).toHaveLength(2);
-		expect(res[0].createdAt).toBe('2026-12-07T05:00:00.000Z');
+		expect(res[0].createdAt).toBe('2026-12-07T15:30:00.000Z');
 		expect(res[0].lines).toHaveLength(2);
 		expect(new Set(res[0].lines.map((line) => line.isin))).toEqual(
 			new Set([AAPL, TSLA]),
 		);
-		expect(res[1].createdAt).toBe('2026-12-07T04:30:00.000Z');
+		expect(res[1].createdAt).toBe('2026-12-07T15:00:00.000Z');
 		expect(res[1].lines).toHaveLength(1);
 		expect(res[1].lines[0].isin).toBe(AAPL);
 	});
@@ -1035,14 +1035,14 @@ describe('order service (in-memory sqlite)', () => {
 				portfolio: [{ isin: AAPL, weight: new BigNumber('100') }],
 			},
 			settings,
-			DateTime.fromISO('2026-12-07T10:00:00.000+05:30'),
+			DateTime.fromISO('2026-12-07T10:00:00.000-05:00'),
 		);
 		expect(res.marketOpen).toBe(true);
-		expect(res.createdAt).toBe('2026-12-07T04:30:00.000Z');
-		expect(res.executeAt).toBe('2026-12-07T04:30:00.000Z');
+		expect(res.createdAt).toBe('2026-12-07T15:00:00.000Z');
+		expect(res.executeAt).toBe('2026-12-07T15:00:00.000Z');
 	});
 
-	it('T8-36 marks a pre-open weekday order closed and schedules it for 09:15', async () => {
+	it('T8-36 marks a pre-open weekday order closed and schedules it for 09:30', async () => {
 		const res = await orderService.placeOrder(
 			'42',
 			{
@@ -1051,11 +1051,11 @@ describe('order service (in-memory sqlite)', () => {
 				portfolio: [{ isin: AAPL, weight: new BigNumber('100') }],
 			},
 			settings,
-			DateTime.fromISO('2026-12-07T03:44:59.999Z'),
+			DateTime.fromISO('2026-12-07T14:29:59.999Z'),
 		);
 		expect(res.marketOpen).toBe(false);
-		expect(res.createdAt).toBe('2026-12-07T03:44:59.999Z');
-		expect(res.executeAt).toBe('2026-12-07T03:45:00.000Z');
+		expect(res.createdAt).toBe('2026-12-07T14:29:59.999Z');
+		expect(res.executeAt).toBe('2026-12-07T14:30:00.000Z');
 	});
 
 	it('T8-37 names only the inactive stock in a mixed order', async () => {
@@ -1179,11 +1179,11 @@ describe('order service (in-memory sqlite)', () => {
 				portfolio: [{ isin: TSLA, weight: new BigNumber('100') }],
 			},
 			settings,
-			DateTime.fromISO('2026-12-07T05:00:00.000Z'),
+			DateTime.fromISO('2026-12-07T15:30:00.000Z'),
 		);
 		const first = await orderService.listOrders('42', { limit: 1, offset: 0 });
 		expect(first).toHaveLength(1);
-		expect(first[0].createdAt).toBe('2026-12-07T05:00:00.000Z');
+		expect(first[0].createdAt).toBe('2026-12-07T15:30:00.000Z');
 		expect(
 			await orderService.listOrders('42', { limit: 20, offset: 2 }),
 		).toEqual([]);
@@ -1388,5 +1388,54 @@ describe('order service (in-memory sqlite)', () => {
 				.count({ c: '*' })
 				.first(),
 		).toEqual({ c: 0 });
+	});
+
+	it('T11-23 places a 60/40 order during the New York session', async () => {
+		const instant = DateTime.fromISO('2026-12-07T15:00:00.000Z', {
+			zone: 'utc',
+		});
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			vi.setSystemTime(instant.toJSDate());
+			const order = await orderService.placeOrder(
+				'42',
+				{
+					side: 'BUY',
+					amount: new BigNumber('100'),
+					portfolio: [
+						{ isin: AAPL, weight: new BigNumber('60') },
+						{ isin: TSLA, weight: new BigNumber('40') },
+					],
+				},
+				settings,
+				instant,
+			);
+			expect(order.orderId).toMatch(/^1796655600000\d{5}$/);
+			expect(order).toMatchObject({
+				marketOpen: true,
+				createdAt: '2026-12-07T15:00:00.000Z',
+				executeAt: '2026-12-07T15:00:00.000Z',
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('T11-25 schedules a Saturday order for Monday open', async () => {
+		const order = await orderService.placeOrder(
+			'42',
+			{
+				side: 'BUY',
+				amount: new BigNumber('100'),
+				portfolio: [{ isin: AAPL, weight: new BigNumber('100') }],
+			},
+			settings,
+			DateTime.fromISO('2026-12-12T06:30:00.000Z', { zone: 'utc' }),
+		);
+		expect(order).toMatchObject({
+			marketOpen: false,
+			createdAt: '2026-12-12T06:30:00.000Z',
+			executeAt: '2026-12-14T14:30:00.000Z',
+		});
 	});
 });
