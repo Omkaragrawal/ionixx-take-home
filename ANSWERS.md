@@ -140,6 +140,14 @@ disagreed I asked for changes. Some of the decisions I made during review:
 - `placeOrder`'s transaction covers only the database writes, with all checks done first;
 - `cors` is mounted with the other middleware.
 
+Market holidays. I relied heavily on Claude for the NYSE holiday calendar. Claude worked
+out the holiday rules: the fixed-date holidays, the ones that fall on a set weekday such
+as the third Monday in January, and Good Friday, which it derives from the Gregorian
+Easter calculation. It also worked out the observance rules, including the exception
+that a Saturday New Year's Day is not observed, and checked the computed 2026 to 2028
+dates against the calendar NYSE publishes. I decided what the calendar should cover
+(regular sessions only, with no early closes) and reviewed the tests.
+
 Test cases. Antigravity drafted the test cases for each task from the plan. I reviewed and
 approved them before the code was written, and each approved case became a test.
 
